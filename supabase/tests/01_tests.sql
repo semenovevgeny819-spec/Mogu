@@ -183,3 +183,30 @@ delete from auth.users where email = 'spam@test.ee';
 select t.ok((select count(*) from public.listings where title like '%СПАМ%') = 0, 'удаление аккаунта удаляет его данные (GDPR)');
 
 \echo '=========== ВСЕ ТЕСТЫ ПРОЙДЕНЫ ==========='
+
+-- ================= Этап 3: профили =================
+\echo '--- Этап 3 ---'
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('55555555-5555-5555-5555-555555555555', 'liis@test.ee', '{"display_name":"  Liis  ","language":"et"}');
+set role authenticated;
+set request.jwt.claim.sub = '55555555-5555-5555-5555-555555555555';
+select t.ok((select display_name from public.profiles where id = auth.uid()) = 'Liis', 'имя при регистрации без пробелов');
+update public.profiles set skills = array[' Плитка ', 'плитка', '', 'Покраска', repeat('x', 60)] where id = auth.uid();
+select t.ok((select skills from public.profiles where id = auth.uid()) = array['Плитка','Покраска', repeat('x',40)], 'навыки очищены: без дублей, пустых, обрезаны до 40');
+update public.profiles set skills = (select array_agg('s' || g) from generate_series(1, 40) g) where id = auth.uid();
+select t.ok((select cardinality(skills) from public.profiles where id = auth.uid()) = 30, 'не больше 30 навыков');
+select t.denied($q$update public.profiles set avatar_url = 'https://evil.example/track.gif' where id = auth.uid()$q$, 'чужая ссылка на фото запрещена');
+select t.denied($q$update public.profiles set avatar_url = 'https://x.supabase.co/storage/v1/object/public/avatars/11111111-1111-1111-1111-111111111111/a.jpg' where id = auth.uid()$q$, 'фото из чужой папки запрещено');
+update public.profiles set avatar_url = 'https://x.supabase.co/storage/v1/object/public/avatars/55555555-5555-5555-5555-555555555555/a.jpg' where id = auth.uid();
+select t.ok((select avatar_url from public.profiles where id = auth.uid()) like '%55555555%/a.jpg', 'своё фото сохраняется');
+select t.denied($q$update public.profiles set display_name = '   ' where id = auth.uid()$q$, 'пустое имя запрещено');
+insert into public.listings (user_id, type, title, category_id) values (auth.uid(), 'offer', 'Eesti keele tunnid', 4);
+select public.delete_my_account();
+reset role;
+select t.ok((select count(*) from auth.users where email = 'liis@test.ee') = 0, 'аккаунт удалён');
+select t.ok((select count(*) from public.listings where title = 'Eesti keele tunnid') = 0, 'вместе с объявлениями');
+set role anon;
+select t.denied($q$select public.delete_my_account()$q$, 'гость не может вызвать удаление');
+reset role;
+select t.ok((select file_size_limit from storage.buckets where id = 'avatars') = 5242880, 'лимит размера фото 5 МБ');
+\echo '=========== ЭТАП 3: ТЕСТЫ ПРОЙДЕНЫ ==========='
