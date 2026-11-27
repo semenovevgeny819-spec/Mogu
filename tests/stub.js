@@ -1,8 +1,14 @@
-// Эмулятор supabase-js: auth + таблицы + storage + rpc (данные в localStorage)
+// Эмулятор supabase-js (auth + таблицы с упрощённым RLS + storage + rpc), данные в localStorage
 const LS = { get: (k, d) => JSON.parse(localStorage.getItem(k) || JSON.stringify(d)), set: (k, v) => localStorage.setItem(k, JSON.stringify(v)) };
-const DEF_USERS = { 'anna@test.ee': { id: '11111111-1111-1111-1111-111111111111', pw: 'password1', confirmed: true, lang: 'ru', blocked: false, role: 'user' } };
+const A = '11111111-1111-1111-1111-111111111111', M = '22222222-2222-2222-2222-222222222222';
+const DEF_USERS = { 'anna@test.ee': { id: A, pw: 'password1', confirmed: true, lang: 'ru', blocked: false, role: 'user' },
+                    'mart@x.ee': { id: M, pw: 'password2', confirmed: true, lang: 'et', blocked: false, role: 'user' } };
 const CITIES = [{ id: 1, name_ru: 'Вся Эстония', name_et: 'Kogu Eesti' }, { id: 2, name_ru: 'Таллинн', name_et: 'Tallinn' }, { id: 4, name_ru: 'Нарва', name_et: 'Narva' }];
-const db = () => LS.get('stub_db', { profiles: { '11111111-1111-1111-1111-111111111111': { id: '11111111-1111-1111-1111-111111111111', display_name: 'Анна', avatar_url: null, city_id: null, bio: '', skills: [], offering: '', seeking: '', rating_avg: 0, rating_count: 0, created_at: '2026-11-01T10:00:00Z' } }, files: {} });
+const CATS = [{ id: 1, slug: 'repair', name_ru: 'Ремонт и строительство', name_et: 'Remont ja ehitus', icon: '🔨', sort_order: 10, is_active: true },
+              { id: 4, slug: 'education', name_ru: 'Обучение и образование', name_et: 'Õpe ja haridus', icon: '📚', sort_order: 40, is_active: true }];
+const prof = (id, name) => ({ id, display_name: name, avatar_url: null, city_id: null, bio: '', skills: [], offering: '', seeking: '', rating_avg: 0, rating_count: 0, created_at: '2026-11-01T10:00:00Z' });
+const DEF_DB = { profiles: [prof(A, 'Анна'), prof(M, 'Mart')], listings: [], listing_images: [], favorites: [], files: {} };
+const db = () => LS.get('stub_db', DEF_DB);
 const saveDb = (d) => LS.set('stub_db', d);
 export function createClient() {
   const subs = []; const emit = (ev) => subs.forEach((f) => f(ev, null));
@@ -10,7 +16,7 @@ export function createClient() {
   const init = (async () => {
     const h = new URLSearchParams(location.hash.slice(1));
     if (h.get('access_token')) {
-      LS.set('stub_session', { user: { id: DEF_USERS['anna@test.ee'].id, email: 'anna@test.ee' } });
+      LS.set('stub_session', { user: { id: A, email: 'anna@test.ee' } });
       history.replaceState(null, '', location.pathname); await 0;
       emit(h.get('type') === 'recovery' ? 'PASSWORD_RECOVERY' : 'SIGNED_IN');
     }
@@ -37,42 +43,99 @@ export function createClient() {
     async updateUser({ password }) { const u = users(); u['anna@test.ee'].pw = password; LS.set('stub_users', u); window.__pwChanged = password; return { error: null }; },
     async resend() { return { error: null }; },
   };
-  const me = () => { const s = session(); return s && Object.values(users()).find((u) => u.id === s.user.id); };
+  const meUser = () => { const s = session(); return s && Object.values(users()).find((u) => u.id === s.user.id); };
+  const uidNow = () => session()?.user?.id || null;
+  const visibleListing = (l) => l.status === 'active' || l.user_id === uidNow();
+  const withEmbeds = (d, l) => ({ ...l,
+    images: d.listing_images.filter((i) => i.listing_id === l.id),
+    author: (() => { const p = d.profiles.find((p) => p.id === l.user_id); return p && { id: p.id, display_name: p.display_name, avatar_url: p.avatar_url, rating_avg: p.rating_avg, rating_count: p.rating_count, city_id: p.city_id }; })() });
   function from(table) {
-    const q = { _f: {}, _upd: null };
-    q.select = () => q; q.order = () => q; q.limit = () => q;
-    q.eq = (c, v) => { q._f[c] = v; return q; };
-    q.update = (o) => { q._upd = o; return q; };
+    const q = { f: [], op: 'select', val: null, ord: null, rng: null, opts: {} };
+    q.select = (cols, opts = {}) => { if (q.op === 'select') q.opts = opts; q.cols = cols; return q; };
+    q.eq = (c, v) => { q.f.push((r) => r[c] === v); return q; };
+    q.in = (c, vs) => { q.f.push((r) => vs.includes(r[c])); return q; };
+    q.order = (c, o = {}) => { q.ord = [c, o.ascending !== false]; return q; };
+    q.range = (a, b) => { q.rng = [a, b]; return q; };
+    q.limit = (n) => { q.rng = [0, n - 1]; return q; };
+    q.insert = (v) => { q.op = 'insert'; q.val = v; return q; };
+    q.update = (v) => { q.op = 'update'; q.val = v; return q; };
+    q.delete = () => { q.op = 'delete'; return q; };
     q.then = (res, rej) => run().then(res, rej);
     q.maybeSingle = async () => { const r = await run(); return { data: Array.isArray(r.data) ? r.data[0] || null : r.data, error: r.error }; };
+    const match = (r) => q.f.every((fn) => fn(r));
     async function run() {
-      const d = db(); const u = me();
+      const d = db(); const u = meUser(); const uid = uidNow();
       if (table === 'cities') return { data: CITIES, error: null };
+      if (table === 'categories') return { data: CATS, error: null };
       if (table === 'reviews') return { data: [], error: null };
       if (table === 'users') { const s = session(); return { data: [{ email: s.user.email, role: u.role, is_blocked: !!u.blocked, language: u.lang }], error: null }; }
-      if (table === 'profiles') {
-        if (q._upd) {
-          const id = q._f.id; if (id !== u.id) return { data: null, error: null };
-          const o = q._upd;
-          if (!o.display_name?.trim()) return { error: { message: 'name_required' } };
-          if (o.avatar_url && !o.avatar_url.includes('/avatars/' + id + '/')) return { error: { message: 'avatar_not_allowed' } };
-          Object.assign(d.profiles[id], o); saveDb(d); window.__lastProfileUpdate = o; return { data: null, error: null };
-        }
-        return { data: d.profiles[q._f.id] ? [d.profiles[q._f.id]] : [], error: null };
+      if (table === 'profiles' && q.op === 'update') {
+        const p = d.profiles.find((p) => match(p) && p.id === uid); if (!p) return { data: null, error: null };
+        const o = q.val;
+        if (!o.display_name?.trim()) return { error: { message: 'name_required' } };
+        if (o.avatar_url && !o.avatar_url.includes('/avatars/' + uid + '/')) return { error: { message: 'avatar_not_allowed' } };
+        Object.assign(p, o); saveDb(d); window.__lastProfileUpdate = o; return { data: null, error: null };
       }
-      return { data: [], error: null };
+      let rows = d[table] || [];
+      if (table === 'listings') rows = rows.filter(visibleListing);
+      if (table === 'listing_images') rows = rows.filter((i) => { const l = d.listings.find((l) => l.id === i.listing_id); return l && visibleListing(l); });
+      if (table === 'favorites') rows = rows.filter((f) => f.user_id === uid);
+      if (q.op === 'insert') {
+        const v = { ...q.val };
+        if (table === 'listings') {
+          if (v.user_id !== uid) return { error: { code: '42501', message: 'new row violates row-level security policy' } };
+          Object.assign(v, { status: 'active', views_count: 0, created_at: new Date().toISOString(), moderation_note: null });
+          if (v.price_type === 'free' || v.price_type === 'negotiable') v.price = null;
+        }
+        if (table === 'listing_images') {
+          const l = d.listings.find((l) => l.id === v.listing_id);
+          if (!l || l.user_id !== uid) return { error: { code: '42501', message: 'row-level security' } };
+          if (!v.storage_path.startsWith(l.user_id + '/' + l.id + '/')) return { error: { message: 'image_path_not_allowed' } };
+          if (d.listing_images.filter((i) => i.listing_id === l.id).length >= 5) return { error: { message: 'too_many_images' } };
+          v.id = crypto.randomUUID();
+        }
+        if (table === 'favorites' && v.user_id !== uid) return { error: { code: '42501', message: 'row-level security' } };
+        d[table].push(v); saveDb(d); (window.__inserts ||= []).push([table, v]); return { data: null, error: null };
+      }
+      if (q.op === 'update') {
+        const own = (r) => table === 'listings' ? r.user_id === uid : table === 'listing_images' ? d.listings.find((l) => l.id === r.listing_id)?.user_id === uid : true;
+        d[table].filter((r) => match(r) && own(r) && (table !== 'listings' || visibleListing(r))).forEach((r) => {
+          Object.assign(r, q.val);
+          if (table === 'listings' && (r.price_type === 'free' || r.price_type === 'negotiable')) r.price = null;
+        });
+        saveDb(d); return { data: null, error: null };
+      }
+      if (q.op === 'delete') {
+        const own = (r) => table === 'listings' ? r.user_id === uid : table === 'listing_images' ? d.listings.find((l) => l.id === r.listing_id)?.user_id === uid : r.user_id === uid;
+        const del = d[table].filter((r) => match(r) && own(r)).map((r) => r);
+        d[table] = d[table].filter((r) => !del.includes(r));
+        if (table === 'listings') { const ids = del.map((r) => r.id); d.listing_images = d.listing_images.filter((i) => !ids.includes(i.listing_id)); d.favorites = d.favorites.filter((f) => !ids.includes(f.listing_id)); }
+        saveDb(d); return { data: null, error: null };
+      }
+      rows = rows.filter(match);
+      if (q.opts.head) return { data: null, count: rows.length, error: null };
+      if (q.ord) { const [c, asc] = q.ord; rows = rows.slice().sort((a, b) => (a[c] > b[c] ? 1 : -1) * (asc ? 1 : -1)); }
+      if (q.rng) rows = rows.slice(q.rng[0], q.rng[1] + 1);
+      if (table === 'listings') rows = rows.map((l) => withEmbeds(d, l));
+      if (table === 'favorites') rows = rows.map((f) => { const l = d.listings.find((l) => l.id === f.listing_id); return { ...f, listing: l && visibleListing(l) ? withEmbeds(d, l) : null }; });
+      if (table === 'profiles') rows = rows.map((p) => ({ ...p }));
+      return { data: rows, error: null };
     }
     return q;
   }
   const storage = { from: (bucket) => ({
-    async upload(path, blob, o) { const d = db(); d.files[bucket + '/' + path] = { size: blob.size, type: o.contentType }; saveDb(d); window.__upload = { bucket, path, size: blob.size, type: o.contentType }; return { data: { path }, error: null }; },
+    async upload(path, blob, o) { const d = db(); d.files[bucket + '/' + path] = { size: blob.size, type: o.contentType }; saveDb(d); (window.__uploads ||= []).push({ bucket, path, size: blob.size, type: o.contentType }); window.__upload = window.__uploads.at(-1); return { data: { path }, error: null }; },
     getPublicUrl(path) { return { data: { publicUrl: 'https://stub.supabase.co/storage/v1/object/public/' + bucket + '/' + path } }; },
     async remove(paths) { const d = db(); paths.forEach((p) => delete d.files[bucket + '/' + p]); saveDb(d); (window.__removed ||= []).push(...paths.map((p) => bucket + '/' + p)); return { error: null }; },
-    async list(prefix) { const d = db(); return { data: Object.keys(d.files).filter((k) => k.startsWith(bucket + '/' + prefix + '/')).map((k) => ({ name: k.split('/').pop(), id: 'x' })), error: null }; },
+    async list(prefix) { const d = db(); const pre = bucket + '/' + prefix + '/'; const names = new Map();
+      Object.keys(d.files).filter((k) => k.startsWith(pre)).forEach((k) => { const rest = k.slice(pre.length).split('/'); names.set(rest[0], rest.length > 1 ? null : 'x'); });
+      return { data: [...names].map(([name, id]) => ({ name, id })), error: null }; },
   }) };
   return { auth, from, storage, async rpc(n, a) {
-    window.__rpc = [n, a];
+    (window.__rpcs ||= []).push([n, a]); window.__rpc = [n, a];
     if (n === 'delete_my_account') { const u = users(); const s = session(); delete u[s.user.email]; LS.set('stub_users', u); }
+    if (n === 'set_my_language') { const u = users(); const e = session()?.user?.email; if (e && u[e]) { u[e].lang = a.p_lang; LS.set('stub_users', u); } }
+    if (n === 'increment_listing_views') { const d = db(); const l = d.listings.find((l) => l.id === a.p_listing); if (l && l.user_id !== uidNow()) { l.views_count++; saveDb(d); } }
     return { error: null };
   } };
 }

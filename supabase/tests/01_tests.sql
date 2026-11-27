@@ -210,3 +210,34 @@ select t.denied($q$select public.delete_my_account()$q$, 'гость не мож
 reset role;
 select t.ok((select file_size_limit from storage.buckets where id = 'avatars') = 5242880, 'лимит размера фото 5 МБ');
 \echo '=========== ЭТАП 3: ТЕСТЫ ПРОЙДЕНЫ ==========='
+
+-- ================= Этап 4: объявления =================
+set role authenticated;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+insert into public.listings (id, user_id, type, title, description, category_id, price_type, price, deadline)
+values ('cccccccc-0000-0000-0000-000000000001', auth.uid(), 'offer', '  Ремонт   велосипедов  ', '  Быстро  ', 2, 'free', 50, current_date);
+select t.ok((select title from public.listings where id='cccccccc-0000-0000-0000-000000000001') = 'Ремонт велосипедов', 'заголовок очищен от лишних пробелов');
+select t.ok((select price from public.listings where id='cccccccc-0000-0000-0000-000000000001') is null, '«бесплатно» — без суммы');
+select t.ok((select deadline from public.listings where id='cccccccc-0000-0000-0000-000000000001') is null, 'у «Предлагаю» нет срока');
+update public.listings set price_type = 'fixed', price = null where id='cccccccc-0000-0000-0000-000000000001';
+select t.ok((select price_type from public.listings where id='cccccccc-0000-0000-0000-000000000001') = 'negotiable', 'цена без суммы → «договорная»');
+insert into public.listing_images (listing_id, storage_path)
+  select 'cccccccc-0000-0000-0000-000000000001', '22222222-2222-2222-2222-222222222222/cccccccc-0000-0000-0000-000000000001/' || g || '.jpg' from generate_series(1,5) g;
+select t.denied($q$insert into public.listing_images (listing_id, storage_path) values ('cccccccc-0000-0000-0000-000000000001', '22222222-2222-2222-2222-222222222222/cccccccc-0000-0000-0000-000000000001/6.jpg')$q$, 'шестое фото не добавить');
+delete from public.listing_images where storage_path like '%/5.jpg';
+select t.denied($q$insert into public.listing_images (listing_id, storage_path) values ('cccccccc-0000-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111/x/1.jpg')$q$, 'чужой путь к фото запрещён');
+select t.denied($q$insert into public.listing_images (listing_id, storage_path) values ('cccccccc-0000-0000-0000-000000000001', '22222222-2222-2222-2222-222222222222/cccccccc-0000-0000-0000-000000000001/../../x.jpg')$q$, 'путь с «..» запрещён');
+update public.listings set status = 'hidden' where id='cccccccc-0000-0000-0000-000000000001';
+select t.ok((select status from public.listings where id='cccccccc-0000-0000-0000-000000000001') = 'hidden', 'автор может скрыть объявление');
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+select t.ok((select count(*) from public.listings where id='cccccccc-0000-0000-0000-000000000001') = 0, 'скрытое объявление не видно другим');
+select t.ok((select count(*) from public.listing_images where listing_id='cccccccc-0000-0000-0000-000000000001') = 0, 'и его фото тоже');
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+delete from public.listings where id='cccccccc-0000-0000-0000-000000000001';
+select t.ok((select count(*) from public.listing_images where listing_id='cccccccc-0000-0000-0000-000000000001') = 0, 'удаление объявления удаляет записи о фото');
+reset role;
+\echo '=========== ЭТАП 4: ТЕСТЫ ПРОЙДЕНЫ ==========='

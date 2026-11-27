@@ -155,3 +155,103 @@ a.btn { display: grid; place-items: center; text-decoration: none; }
 @media (min-width: 560px) { .pgrid { grid-template-columns: 1fr 1fr; } }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* ----- нижнее меню ----- */
+main { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+.tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: grid; grid-template-columns: repeat(4, 1fr);
+  background: color-mix(in srgb, var(--card) 94%, transparent); backdrop-filter: blur(12px); border-top: 1px solid var(--line);
+  padding: 6px max(8px, env(safe-area-inset-left)) calc(6px + env(safe-area-inset-bottom)); max-width: 600px; margin: 0 auto; }
+.tabbar a { display: grid; justify-items: center; gap: 2px; padding: 6px 2px; min-height: 52px; color: var(--mute); text-decoration: none; font-size: 12px; font-weight: 700; border-radius: 12px; }
+.tabbar svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tabbar a.on { color: var(--brand); }
+.tabbar a:focus-visible { outline: 3px solid var(--brand); outline-offset: -3px; }
+
+/* ----- главная ----- */
+.hero { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 22px; }
+.hero-card { display: grid; gap: 4px; padding: 16px 14px; border-radius: 18px; text-decoration: none; min-height: 104px; align-content: end; }
+.hero-card b { font-size: 19px; font-weight: 800; }
+.hero-card span { font-size: 13px; line-height: 1.3; opacity: .9; }
+.hero-card.offer { background: var(--brand); color: #fff; }
+.hero-card.request { background: #2F6FDB; color: #fff; }
+.hero-card:active { transform: scale(.98); }
+.feed-head h1 { font-size: 22px; margin: 0 0 12px; }
+.seg.three { grid-template-columns: repeat(3, 1fr); margin-bottom: 14px; }
+.seg.two { grid-template-columns: 1fr 1fr; }
+.seg.three.pt { margin: 0; }
+fieldset .seg.three { margin-bottom: 0; }
+.seg a { display: grid; place-items: center; font: 600 15px Manrope, sans-serif; border-radius: 9px; min-height: 42px; color: var(--ink); text-decoration: none; }
+.seg a.on { background: var(--card); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.empty { text-align: center; padding: 28px 10px; color: var(--mute); display: grid; gap: 14px; justify-items: center; }
+.empty .btn { width: auto; padding: 0 24px; }
+#more { margin-top: 12px; }
+
+/* ----- карточка объявления ----- */
+.lgrid { display: grid; gap: 10px; }
+.lcard { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; padding: 10px; background: var(--card); border: 1px solid var(--line);
+  border-radius: 16px; color: var(--ink); text-decoration: none; }
+.lcard:active { background: var(--line); }
+.thumb { position: relative; width: 96px; height: 96px; border-radius: 12px; overflow: hidden; background: var(--brand-soft); display: grid; place-items: center; }
+.thumb img { width: 100%; height: 100%; object-fit: cover; }
+.thumb .count { position: absolute; right: 5px; bottom: 5px; background: rgba(0,0,0,.6); color: #fff; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 99px; }
+.cat-ico { font-size: 34px; }
+.lbody { display: grid; gap: 3px; align-content: start; }
+.lmeta { display: flex; flex-wrap: wrap; gap: 5px; }
+.pill { font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 99px; background: var(--line); color: var(--ink); }
+.pill.offer { background: var(--brand-soft); color: var(--brand); }
+.pill.request { background: light-dark(#E3ECFB, #1A2840); color: light-dark(#1F57B8, #8DB4FF); }
+.pill.ex { background: var(--ok-bg); color: var(--ok); }
+.pill.st-hidden, .pill.st-closed { background: var(--line); color: var(--mute); }
+.pill.st-blocked { background: var(--err-bg); color: var(--err); }
+.ltitle { font-weight: 700; font-size: 16px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.lprice { font-weight: 800; font-size: 15px; white-space: nowrap; }
+.lsub { font-size: 13px; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ----- форма объявления ----- */
+.lead { color: var(--mute); margin-bottom: 18px; }
+fieldset.field { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
+fieldset.field legend { font-weight: 600; font-size: 14px; padding: 0; margin-bottom: 6px; }
+.seg button[aria-pressed=true] { color: var(--ink); }
+.price-in { display: flex; align-items: center; gap: 8px; }
+.price-in input { font: inherit; font-size: 20px; font-weight: 700; color: var(--ink); background: var(--card); border: 1.5px solid var(--line); border-radius: var(--radius); padding: 10px 14px; min-height: 50px; width: 100%; max-width: 220px; outline: none; }
+.price-in input:focus { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
+.price-in span { font-size: 20px; font-weight: 700; color: var(--mute); }
+.price-in[hidden] { display: none; }
+input[type=date] { font: inherit; font-size: 16px; color: var(--ink); background: var(--card); border: 1.5px solid var(--line); border-radius: var(--radius); padding: 12px 14px; min-height: 50px; width: 100%; }
+.photos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ph { position: relative; aspect-ratio: 1; border-radius: 12px; overflow: hidden; background: var(--line); }
+.ph img { width: 100%; height: 100%; object-fit: cover; }
+.ph button { position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; border-radius: 50%; border: 0; background: rgba(0,0,0,.62); color: #fff; font-size: 20px; line-height: 1; cursor: pointer; }
+.ph .cover { position: absolute; left: 4px; bottom: 4px; background: rgba(0,0,0,.62); color: #fff; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 99px; }
+.ph.add { display: grid; place-items: center; align-content: center; gap: 2px; border: 2px dashed var(--line); background: var(--card); cursor: pointer; color: var(--mute); }
+.ph.add span { font-size: 30px; line-height: 1; color: var(--brand); }
+.ph.add small { font-size: 12px; font-weight: 600; }
+.progress { text-align: center; color: var(--mute); font-size: 14px; }
+
+/* ----- страница объявления ----- */
+.lpage { display: grid; gap: 12px; }
+.gallery { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; border-radius: 18px; margin: 0 -4px; scrollbar-width: none; }
+.gallery::-webkit-scrollbar { display: none; }
+.gallery figure { flex: 0 0 100%; margin: 0; scroll-snap-align: center; aspect-ratio: 4 / 3; background: var(--line); }
+.gallery img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.dots { display: flex; justify-content: center; gap: 6px; margin-top: -4px; }
+.dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
+.dots i.on { background: var(--brand); }
+.ltitle-big { font-size: 24px; margin: 0; overflow-wrap: anywhere; }
+.lprice-big { font-size: 22px; font-weight: 800; }
+.fav.on { border-color: var(--brand); color: var(--brand); }
+.owner { display: grid; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px; }
+.owner-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.owner-row .btn { font-size: 15px; min-height: 46px; }
+.owner p { margin: 0; }
+.facts { display: grid; gap: 0; margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 4px 14px; }
+.facts div { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.facts div:last-child { border-bottom: 0; }
+.facts dt { color: var(--mute); font-size: 14px; }
+.facts dd { margin: 0; font-weight: 600; text-align: right; }
+.author, .rowlink { display: flex; align-items: center; gap: 12px; padding: 12px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; color: var(--ink); text-decoration: none; }
+.author div { display: grid; flex: 1; }
+.author i, .rowlink i { font-style: normal; font-size: 24px; color: var(--mute); }
+.rowlink { margin-bottom: 10px; }
+.rowlink span { flex: 1; font-weight: 700; }
+.rowlink b { background: var(--line); border-radius: 99px; padding: 1px 10px; font-size: 14px; }
+@media (min-width: 560px) { .lgrid { grid-template-columns: 1fr; } }

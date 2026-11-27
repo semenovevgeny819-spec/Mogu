@@ -10,7 +10,7 @@ with sync_playwright() as p:
     ctx=b.new_context(viewport={'width':390,'height':844}, device_scale_factor=2, locale='ru-RU')
     ctx.route('**/supabase-js*/**', lambda r: r.fulfill(body=STUB, content_type='application/javascript'))
     ctx.route('**/fonts.g*/**', lambda r: r.abort())
-    ctx.route('https://stub.supabase.co/**', lambda r: r.fulfill(body=open('/home/claude/test/face.jpg','rb').read(), content_type='image/jpeg'))
+    ctx.route('**/storage/v1/object/public/**', lambda r: r.fulfill(body=open('/home/claude/test/face.jpg','rb').read(), content_type='image/jpeg'))
     errs=[]; pg=ctx.new_page(); pg.on('pageerror', lambda e: errs.append(str(e)))
     base='http://localhost:8765/'
     W=pg.wait_for_selector
@@ -26,8 +26,10 @@ with sync_playwright() as p:
     pg.fill('#email','mart@test.ee'); pg.fill('#password','password123'); pg.click('button[type=submit]'); W('.flash')
     check('не подтверждена' in pg.inner_text('.flash'),'неподтверждённую почту не пускает')
     pg.fill('#email','anna@test.ee'); pg.fill('#password','wrong'); pg.click('button[type=submit]'); W('text=Неверная')
-    pg.fill('#password','password1'); pg.click('button[type=submit]'); W('.phead h1')
-    check(pg.inner_text('.phead h1')=='Анна','после входа открывается «Мой профиль»')
+    pg.fill('#password','password1'); pg.click('button[type=submit]'); W('.hero')
+    check(pg.is_visible('.tabbar') and 'Свежие объявления' in pg.inner_text('.page'),'после входа — Главная с нижним меню')
+    pg.click('.tabbar a[href="#me"]'); W('.phead h1')
+    check(pg.inner_text('.phead h1')=='Анна','меню → «Мой профиль»')
     # ---------- Этап 3: профиль ----------
     check(pg.is_visible('.nudge') and '0 из 5' in pg.inner_text('.nudge'),'подсказка заполнить профиль (0 из 5)')
     check('Расскажите о себе' in pg.inner_text('.page'),'пустые разделы с подсказками')
@@ -88,7 +90,7 @@ with sync_playwright() as p:
     # выход/вход и блокировка
     pg.click('#logout'); W('#password'); check(True,'выход')
     pg.goto(base+'#edit'); W('#password'); check(True,'редактирование закрыто без входа')
-    pg.fill('#email','anna@test.ee'); pg.fill('#password','password1'); pg.click('button[type=submit]'); W('.phead')
+    pg.fill('#email','anna@test.ee'); pg.fill('#password','password1'); pg.click('button[type=submit]'); W('.hero'); pg.goto(base+'#me'); W('.phead')
     pg.click('#del'); pg.fill('#delword','УДАЛИТЬ'); pg.click('#delgo'); W('text=Аккаунт и все данные удалены')
     check(pg.evaluate('window.__rpc')[0]=='delete_my_account' and pg.evaluate('window.__signOutScope')=='local','аккаунт удалён, сессия сброшена')
     pg.fill('#email','anna@test.ee'); pg.fill('#password','password1'); pg.click('button[type=submit]'); W('text=Неверная')
@@ -98,7 +100,7 @@ with sync_playwright() as p:
     pg.goto('about:blank'); pg.goto(base+'#access_token=abc&type=recovery'); W('text=Новый пароль')
     pg.fill('#password','newpass123'); pg.fill('#password2','newpass123'); pg.click('button[type=submit]'); W('text=Пароль изменён')
     check(pg.evaluate('window.__pwChanged')=='newpass123','сброс пароля → вход в профиль')
-    pg.emulate_media(color_scheme='dark'); pg.reload(); W('.phead'); pg.screenshot(path='/home/claude/test/p7_dark.png')
+    pg.emulate_media(color_scheme='dark'); pg.goto(base+'#me'); W('.phead'); pg.screenshot(path='/home/claude/test/p7_dark.png')
     # узкий экран 320px
     pg.set_viewport_size({'width':320,'height':700}); pg.goto(base+'#edit'); W('#bio')
     check(pg.evaluate('document.documentElement.scrollWidth<=320'),'на узком экране 320px нет горизонтальной прокрутки')

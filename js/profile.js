@@ -1,6 +1,7 @@
 // Этап 3: профили — мой профиль, редактирование, публичная страница, удаление аккаунта.
 import { sb, view, esc, t, getLang, setLang, state, errText, langPicker, takeFlash, showError, showMsg,
-         withBusy, routes, go, topbar, getCities, cityName, avatarHtml, fmtDate } from './core.js';
+         withBusy, routes, go, topbar, getCities, cityName, avatarHtml, fmtDate, bottomNav, getCategories,
+         listingCard, LISTING_COLS } from './core.js';
 
 const LIMITS = { name: 60, bio: 1000, offering: 500, seeking: 500, skill: 40, skills: 30 };
 const PROFILE_COLS = 'id, display_name, avatar_url, city_id, bio, skills, offering, seeking, rating_avg, rating_count, created_at';
@@ -67,13 +68,14 @@ function profileBody(p, own) {
 
 // ---------- Мой профиль ----------
 routes.me = async () => {
-  view.innerHTML = topbar(t('my_profile')) + `<div class="page"><p class="muted">${esc(t('loading'))}</p></div>`;
+  view.innerHTML = topbar(t('my_profile')) + `<div class="page"><p class="muted">${esc(t('loading'))}</p></div>` + bottomNav('me');
   let d;
   try { d = await loadMine(); } catch (e) { view.querySelector('.page').innerHTML = `<div class="flash err">${esc(errText(e))}</div>`; return; }
   if (!d) return;
   const { user, acc, prof, cities } = d;
   const missing = [!prof.avatar_url, !prof.city_id, !prof.bio, !prof.skills?.length, !prof.offering && !prof.seeking].filter(Boolean).length;
   const admin = acc.role === 'admin' || acc.role === 'moderator';
+  const { count: myCount } = await sb.from('listings').select('id', { count: 'exact', head: true }).eq('user_id', user.id);
   view.innerHTML = topbar(t('my_profile')) + `
     <div class="page">
       ${takeFlash()}
@@ -84,6 +86,8 @@ routes.me = async () => {
         <a class="btn" href="#edit">${esc(t('edit_profile'))}</a>
         <a class="btn ghost" href="#u/${esc(user.id)}">${esc(t('how_others_see'))}</a>
       </div>
+      <a class="rowlink" href="#my"><span>${esc(t('my_listings'))}</span><b>${myCount ?? 0}</b><i aria-hidden="true">›</i></a>
+      <a class="rowlink" href="#my/fav"><span>${esc(t('favorites'))}</span><i aria-hidden="true">›</i></a>
       ${profileBody(prof, true)}
       <section class="card account">
         <h2>${esc(t('account'))}</h2>
@@ -93,7 +97,7 @@ routes.me = async () => {
         <button class="btn danger-link" id="del">${esc(t('delete_account'))}</button>
         <div id="delbox" hidden></div>
       </section>
-    </div>`;
+    </div>` + bottomNav('me');
   view.querySelector('#logout').onclick = (ev) => withBusy(ev.currentTarget, () => sb.auth.signOut());
   view.querySelector('#del').onclick = () => showDeleteBox(user);
 };
@@ -203,7 +207,7 @@ routes.edit = async () => {
     inp.disabled = skills.length >= LIMITS.skills;
   };
   const addSkill = () => {
-    const parts = inp.value.split(/[,;\n]/).map((s) => s.trim().slice(0, LIMITS.skill)).filter(Boolean);
+    const parts = inp.value.split(/[,;\n]/).map((s) => s.trim().replace(/[.!?:]+$/, '').trim().slice(0, LIMITS.skill)).filter(Boolean);
     for (const s of parts) {
       if (skills.length >= LIMITS.skills) break;
       if (!skills.some((x) => x.toLowerCase() === s.toLowerCase())) skills.push(s);
@@ -293,15 +297,17 @@ export async function squareJpeg(file, size) {
 
 // ---------- Публичный профиль ----------
 routes.u = async (id) => {
-  view.innerHTML = topbar(t('profile'), { back: 'me' }) + `<div class="page"><p class="muted">${esc(t('loading'))}</p></div>`;
+  view.innerHTML = topbar(t('profile'), { back: 'home' }) + `<div class="page"><p class="muted">${esc(t('loading'))}</p></div>` + bottomNav('');
   const page = view.querySelector('.page');
   if (!/^[0-9a-f-]{36}$/i.test(id || '')) { page.innerHTML = `<div class="flash err">${esc(t('profile_not_found'))}</div>`; return; }
-  const [p, rv, cities, user] = await Promise.all([
+  const [p, rv, cities, user, ls, cats] = await Promise.all([
     sb.from('profiles').select(PROFILE_COLS).eq('id', id).maybeSingle(),
     sb.from('reviews').select('rating, body, created_at, author:profiles!reviews_author_id_fkey(id, display_name, avatar_url)')
       .eq('target_id', id).order('created_at', { ascending: false }).limit(20),
     getCities().catch(() => []),
     me(),
+    sb.from('listings').select(LISTING_COLS).eq('user_id', id).eq('status', 'active').order('created_at', { ascending: false }).limit(30),
+    getCategories().catch(() => []),
   ]);
   if (p.error) { page.innerHTML = `<div class="flash err">${esc(errText(p.error))}</div>`; return; }
   if (!p.data) { page.innerHTML = `<div class="flash err">${esc(t('profile_not_found'))}</div>`; return; }
@@ -311,6 +317,9 @@ routes.u = async (id) => {
     ${own ? `<div class="flash ok">${esc(t('preview_note'))}</div>` : ''}
     ${profileHead(p.data, cities)}
     ${profileBody(p.data, false)}
+    <section class="psec"><h2>${esc(t('listings_of', { n: (ls.data || []).length }))}</h2>
+      ${(ls.data || []).length ? `<div class="lgrid">${ls.data.map((l) => listingCard(l, cats, cities)).join('')}</div>` : `<p class="muted">${esc(t('no_listings'))}</p>`}
+    </section>
     <section class="psec"><h2>${esc(t('reviews'))}</h2>
       ${reviews.length ? `<ul class="reviews">${reviews.map((r) => `
         <li><div class="rhead">${avatarHtml(r.author, 'sm')}<b>${esc(r.author?.display_name || '—')}</b><span class="stars">${'★'.repeat(r.rating)}${'☆'.repeat(5 - r.rating)}</span></div>

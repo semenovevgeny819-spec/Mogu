@@ -1,6 +1,7 @@
 // Общие вещи: клиент Supabase, маршрутизатор, помощники интерфейса.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+export { SUPABASE_URL };
 import { t, getLang, setLang } from './i18n.js';
 
 // Ссылки из писем читаем ДО создания клиента — он сам заберёт токены и очистит адрес.
@@ -34,6 +35,9 @@ export function errText(e) {
   if (code === 'same_password' || m.includes('should be different')) return t('err_same');
   if (code === 'otp_expired' || m.includes('expired')) return t('err_link');
   if (m.includes('name_required')) return t('err_name');
+  if (m.includes('too_many_images')) return t('err_too_many_photos');
+  if (m.includes('image_path_not_allowed')) return t('err_photo');
+  if (m.includes('row-level security') || code === '42501') return t('err_forbidden');
   if (m.includes('avatar_not_allowed')) return t('err_photo');
   if (m.includes('payload too large') || m.includes('exceeded the maximum')) return t('err_photo_big');
   if (m.includes('mime type') || m.includes('invalid_mime')) return t('err_photo_type');
@@ -77,7 +81,7 @@ export async function withBusy(btn, fn) {
 // Шапка для экранов внутри приложения
 export function topbar(title = '', { back = null } = {}) {
   return `<header class="bar">
-    ${back ? `<a class="icon-btn" href="#${esc(back)}" aria-label="${esc(t('back'))}">←</a>` : `<a class="bar-brand" href="#me">${logo}<span>МОГУ</span></a>`}
+    ${back ? `<a class="icon-btn" href="#${esc(back)}" data-back aria-label="${esc(t('back'))}">←</a>` : `<a class="bar-brand" href="#home">${logo}<span>МОГУ</span></a>`}
     <div class="bar-title">${esc(title)}</div>
     ${langMini()}
   </header>`;
@@ -86,7 +90,7 @@ export function topbar(title = '', { back = null } = {}) {
 // ---------- Маршрутизатор ----------
 export const routes = {};          // имя → функция(param)
 export const PUBLIC = new Set(['login', 'register', 'forgot', 'check']);
-export const HOME = 'me';
+export const HOME = 'home';
 
 export function go(route) {
   if (location.hash !== '#' + route) history.replaceState(null, '', '#' + route);
@@ -98,6 +102,20 @@ export async function render(full) {
   if (state.recoveryMode && session) route = 'reset';
   else if (session && (PUBLIC.has(route) || !routes[route])) route = HOME;
   else if (!session && !PUBLIC.has(route)) { route = 'login'; param = undefined; }
+  // заблокированный аккаунт не пускаем ни на один экран (проверка раз за сессию)
+  if (session && !PUBLIC.has(route) && route !== 'reset' && state.checkedUid !== session.user.id) {
+    const { data: acc } = await sb.from('users').select('is_blocked, language').eq('id', session.user.id).maybeSingle();
+    if (acc?.is_blocked) {
+      await sb.auth.signOut();
+      state.flash = { type: 'err', text: t('err_blocked') };
+      route = 'login'; param = undefined;
+    } else {
+      state.checkedUid = session.user.id;
+      if (acc?.language && acc.language !== getLang() && !sessionStorage.getItem('mogu_lang_synced')) {
+        setLang(acc.language); sessionStorage.setItem('mogu_lang_synced', '1');
+      }
+    }
+  }
   const target = route + (param ? '/' + param : '');
   if ('#' + target !== location.hash) history.replaceState(null, '', '#' + target);
   state.route = route; state.param = param || null;
@@ -127,4 +145,87 @@ export function avatarHtml(p, size = 'md') {
 export function fmtDate(iso) {
   try { return new Date(iso).toLocaleDateString(getLang() === 'et' ? 'et-EE' : 'ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }); }
   catch { return ''; }
+}
+
+// ---------- Нижнее меню ----------
+const NAV = [
+  ['home', 'nav_home', '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.5v-5.5h-5V21H5a1 1 0 0 1-1-1z"/>'],
+  ['new/offer', 'nav_offer', '<path d="M12 5v14M5 12h14"/>'],
+  ['new/request', 'nav_request', '<path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-7l-4.5 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/><path d="M10.2 9a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.3"/><path d="M12 14.2v.1"/>'],
+  ['me', 'nav_profile', '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20.5c1.2-4 4-6 7.5-6s6.3 2 7.5 6"/>'],
+];
+export function bottomNav(active) {
+  return `<nav class="tabbar" aria-label="${esc(t('menu'))}">${NAV.map(([href, key, icon]) => `
+    <a href="#${href}" class="${href === active ? 'on' : ''}" ${href === active ? 'aria-current="page"' : ''}>
+      <svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><span>${esc(t(key))}</span></a>`).join('')}</nav>`;
+}
+
+// ---------- Справочник категорий ----------
+let catsCache = null;
+export async function getCategories() {
+  if (catsCache) return catsCache;
+  const { data, error } = await sb.from('categories').select('id, slug, name_ru, name_et, icon, sort_order').eq('is_active', true).order('sort_order');
+  if (error) throw error;
+  catsCache = data; return data;
+}
+export const catName = (c) => (c ? (getLang() === 'et' ? c.name_et : c.name_ru) : '');
+
+// ---------- Объявления: общие помощники ----------
+export const imgUrl = (path) => `${SUPABASE_URL}/storage/v1/object/public/listing-images/${path.split('/').map(encodeURIComponent).join('/')}`;
+export function priceText(l) {
+  const n = l.price != null ? new Intl.NumberFormat(getLang() === 'et' ? 'et-EE' : 'ru-RU', { maximumFractionDigits: 2 }).format(l.price) + ' €' : '';
+  switch (l.price_type) {
+    case 'free': return t('price_free');
+    case 'fixed': return n || t('price_negotiable');
+    case 'from': return n ? t('price_from', { n }) : t('price_negotiable');
+    default: return t('price_negotiable');
+  }
+}
+export function timeAgo(iso) {
+  const sec = (Date.now() - new Date(iso).getTime()) / 1000;
+  const rtf = new Intl.RelativeTimeFormat(getLang() === 'et' ? 'et' : 'ru', { numeric: 'auto' });
+  if (sec < 60) return t('just_now');
+  if (sec < 3600) return rtf.format(-Math.floor(sec / 60), 'minute');
+  if (sec < 86400) return rtf.format(-Math.floor(sec / 3600), 'hour');
+  if (sec < 86400 * 7) return rtf.format(-Math.floor(sec / 86400), 'day');
+  return new Date(iso).toLocaleDateString(getLang() === 'et' ? 'et-EE' : 'ru-RU', { day: 'numeric', month: 'short' });
+}
+export const LISTING_COLS = 'id, user_id, type, title, description, category_id, city_id, price_type, price, exchange_ok, remote_ok, deadline, status, moderation_note, views_count, created_at, updated_at, images:listing_images(id, storage_path, sort_order), author:profiles(id, display_name, avatar_url, rating_avg, rating_count, city_id)';
+export const sortImages = (l) => { l.images = (l.images || []).slice().sort((a, b) => a.sort_order - b.sort_order); return l; };
+
+export function listingCard(l, cats, cities) {
+  sortImages(l);
+  const cat = cats.find((c) => c.id === l.category_id);
+  const city = cities.find((c) => c.id === l.city_id);
+  const img = l.images[0];
+  const status = l.status !== 'active' ? `<span class="pill st-${esc(l.status)}">${esc(t('status_' + l.status))}</span>` : '';
+  return `<a class="lcard" href="#l/${esc(l.id)}">
+    <div class="thumb">${img ? `<img src="${esc(imgUrl(img.storage_path))}" alt="" loading="lazy">` : `<span class="cat-ico" aria-hidden="true">${esc(cat?.icon || '•')}</span>`}
+      ${l.images.length > 1 ? `<span class="count">${l.images.length}</span>` : ''}</div>
+    <div class="lbody">
+      <div class="lmeta"><span class="pill ${l.type}">${esc(t(l.type === 'offer' ? 'type_offer' : 'type_request'))}</span>${status}${l.exchange_ok ? `<span class="pill ex">${esc(t('exchange_short'))}</span>` : ''}</div>
+      <div class="ltitle">${esc(l.title)}</div>
+      <div class="lprice">${esc(l.type === 'request' && l.price_type === 'fixed' && l.price != null ? t('budget_n', { p: priceText(l) }) : priceText(l))}</div>
+      <div class="lsub">${esc([city ? cityName(city) : '', timeAgo(l.created_at)].filter(Boolean).join(' · '))}</div>
+    </div></a>`;
+}
+
+// Сжатие фото на телефоне: длинная сторона ≤ max, JPEG
+export async function fitJpeg(file, max = 1280, quality = 0.82) {
+  let bmp;
+  try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+  catch {
+    const url = URL.createObjectURL(file);
+    bmp = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = url; });
+  }
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); ctx.drawImage(bmp, 0, 0, w, h);
+  return await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('toBlob'))), 'image/jpeg', quality));
+}
+
+export async function myId() {
+  const { data: { session } } = await sb.auth.getSession();
+  return session?.user?.id || null;
 }
