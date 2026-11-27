@@ -1,0 +1,126 @@
+// Словари RU / ET. Полный перевод всех разделов — Этап 8; здесь всё, что нужно для входа.
+const dict = {
+  ru: {
+    tagline: 'Каждый что-то умеет',
+    login_title: 'Вход',
+    register_title: 'Регистрация',
+    forgot_title: 'Восстановление пароля',
+    reset_title: 'Новый пароль',
+    email: 'Электронная почта',
+    password: 'Пароль',
+    password_new: 'Новый пароль',
+    password_repeat: 'Повторите пароль',
+    name: 'Как вас зовут',
+    language: 'Язык',
+    btn_login: 'Войти',
+    btn_register: 'Создать аккаунт',
+    btn_send_link: 'Отправить ссылку',
+    btn_save_password: 'Сохранить пароль',
+    btn_logout: 'Выйти',
+    btn_resend: 'Отправить письмо ещё раз',
+    link_register: 'Нет аккаунта? Зарегистрироваться',
+    link_login: 'Уже есть аккаунт? Войти',
+    link_forgot: 'Забыли пароль?',
+    link_back: '← Назад ко входу',
+    hint_password: 'Не меньше 8 символов',
+    agree: 'Я согласен(на) с правилами сервиса и обработкой персональных данных',
+    check_email_title: 'Проверьте почту',
+    check_email_text: 'Мы отправили письмо на {email}. Откройте его и нажмите ссылку — аккаунт подтвердится и вы войдёте автоматически.',
+    check_email_spam: 'Письма нет? Проверьте папку «Спам» или «Промоакции».',
+    reset_sent: 'Если такой адрес зарегистрирован, мы отправили на него ссылку для смены пароля.',
+    password_saved: 'Пароль изменён. Вы вошли в аккаунт.',
+    welcome: 'Здравствуйте, {name}!',
+    home_text: 'Вы вошли в МОГУ. Аккаунт подтверждён и защищён.',
+    account: 'Аккаунт',
+    status_ok: 'Этап 2 работает: регистрация, подтверждение почты, вход, выход и восстановление пароля.',
+    next_stage: 'Дальше: профиль — фото, город, навыки, «предлагаю» и «ищу».',
+    err_required: 'Заполните все поля',
+    err_email: 'Проверьте адрес почты',
+    err_password_short: 'Пароль должен быть не короче 8 символов',
+    err_password_match: 'Пароли не совпадают',
+    err_agree: 'Нужно согласие с правилами',
+    err_invalid_login: 'Неверная почта или пароль',
+    err_not_confirmed: 'Почта ещё не подтверждена. Откройте письмо со ссылкой.',
+    err_exists: 'Этот адрес уже зарегистрирован. Войдите или восстановите пароль.',
+    err_rate: 'Слишком много попыток. Подождите немного и попробуйте снова.',
+    err_link: 'Ссылка устарела или уже использована. Запросите новую.',
+    err_blocked: 'Аккаунт заблокирован администратором.',
+    err_network: 'Нет связи с сервером. Проверьте интернет.',
+    err_weak: 'Пароль слишком простой. Добавьте цифры и буквы.',
+    err_same: 'Новый пароль должен отличаться от старого.',
+    err_generic: 'Что-то пошло не так: {msg}',
+    sent_again: 'Письмо отправлено ещё раз.',
+    loading: 'Загрузка…',
+  },
+  et: {
+    tagline: 'Igaüks oskab midagi',
+    login_title: 'Sisselogimine',
+    register_title: 'Registreerimine',
+    forgot_title: 'Parooli taastamine',
+    reset_title: 'Uus parool',
+    email: 'E-post',
+    password: 'Parool',
+    password_new: 'Uus parool',
+    password_repeat: 'Korda parooli',
+    name: 'Sinu nimi',
+    language: 'Keel',
+    btn_login: 'Logi sisse',
+    btn_register: 'Loo konto',
+    btn_send_link: 'Saada link',
+    btn_save_password: 'Salvesta parool',
+    btn_logout: 'Logi välja',
+    btn_resend: 'Saada kiri uuesti',
+    link_register: 'Pole kontot? Registreeru',
+    link_login: 'Konto olemas? Logi sisse',
+    link_forgot: 'Unustasid parooli?',
+    link_back: '← Tagasi sisselogimise juurde',
+    hint_password: 'Vähemalt 8 tähemärki',
+    agree: 'Nõustun teenuse reeglite ja isikuandmete töötlemisega',
+    check_email_title: 'Kontrolli postkasti',
+    check_email_text: 'Saatsime kirja aadressile {email}. Ava see ja vajuta lingile — konto kinnitatakse ja oled kohe sisse logitud.',
+    check_email_spam: 'Kirja pole? Vaata ka rämpsposti kausta.',
+    reset_sent: 'Kui see aadress on registreeritud, saatsime sinna parooli muutmise lingi.',
+    password_saved: 'Parool on muudetud. Oled sisse logitud.',
+    welcome: 'Tere, {name}!',
+    home_text: 'Oled MOGU-sse sisse logitud. Konto on kinnitatud ja kaitstud.',
+    account: 'Konto',
+    status_ok: 'Etapp 2 töötab: registreerimine, e-posti kinnitus, sisse- ja väljalogimine ning parooli taastamine.',
+    next_stage: 'Järgmisena: profiil — foto, linn, oskused, „pakun“ ja „otsin“.',
+    err_required: 'Täida kõik väljad',
+    err_email: 'Kontrolli e-posti aadressi',
+    err_password_short: 'Parool peab olema vähemalt 8 tähemärki',
+    err_password_match: 'Paroolid ei kattu',
+    err_agree: 'Reeglitega nõustumine on kohustuslik',
+    err_invalid_login: 'Vale e-post või parool',
+    err_not_confirmed: 'E-post pole veel kinnitatud. Ava kiri ja vajuta lingile.',
+    err_exists: 'See aadress on juba registreeritud. Logi sisse või taasta parool.',
+    err_rate: 'Liiga palju katseid. Oota veidi ja proovi uuesti.',
+    err_link: 'Link on aegunud või juba kasutatud. Telli uus.',
+    err_blocked: 'Administraator on konto blokeerinud.',
+    err_network: 'Serveriga ühendus puudub. Kontrolli internetti.',
+    err_weak: 'Parool on liiga lihtne. Lisa numbreid ja tähti.',
+    err_same: 'Uus parool peab erinema vanast.',
+    err_generic: 'Midagi läks valesti: {msg}',
+    sent_again: 'Kiri on uuesti saadetud.',
+    loading: 'Laadimine…',
+  },
+};
+
+let lang = (() => {
+  try { const s = localStorage.getItem('mogu_lang'); if (s === 'ru' || s === 'et') return s; } catch {}
+  return (navigator.language || '').toLowerCase().startsWith('et') ? 'et' : 'ru';
+})();
+
+export const getLang = () => lang;
+export function setLang(l) {
+  if (l !== 'ru' && l !== 'et') return;
+  lang = l;
+  try { localStorage.setItem('mogu_lang', l); } catch {}
+  document.documentElement.lang = l;
+}
+export function t(key, vars = {}) {
+  let s = dict[lang][key] ?? dict.ru[key] ?? key;
+  for (const [k, v] of Object.entries(vars)) s = s.replace(`{${k}}`, v);
+  return s;
+}
+document.documentElement.lang = lang;

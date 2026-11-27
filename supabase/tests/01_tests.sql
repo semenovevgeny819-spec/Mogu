@@ -1,0 +1,185 @@
+-- Автотесты схемы МОГУ. Каждая проверка падает с ошибкой, если что-то не так.
+\set ON_ERROR_STOP on
+\set QUIET on
+
+create schema if not exists t; grant usage on schema t to anon, authenticated;
+create or replace function t.ok(cond boolean, msg text) returns void language plpgsql as $$
+begin
+  if cond is not true then raise exception 'FAIL: %', msg; end if;
+  raise notice 'OK  %', msg;
+end $$;
+-- проверка «должно быть запрещено»
+create or replace function t.denied(sql text, msg text) returns void language plpgsql as $$
+declare n int;
+begin
+  begin
+    execute sql;
+    get diagnostics n = row_count;
+    if n = 0 then raise notice 'OK  % (0 строк затронуто)', msg; return; end if;
+  exception when others then
+    raise notice 'OK  % (%)', msg, sqlerrm; return;
+  end;
+  raise exception 'FAIL: % — операция прошла', msg;
+end $$;
+
+-- ---------- Регистрация (как Supabase Auth) ----------
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('11111111-1111-1111-1111-111111111111', 'anna@test.ee',  '{"display_name":"Анна","language":"ru"}'),
+  ('22222222-2222-2222-2222-222222222222', 'mart@test.ee',  '{"display_name":"Mart","language":"et"}'),
+  ('33333333-3333-3333-3333-333333333333', 'admin@test.ee', '{}'),
+  ('44444444-4444-4444-4444-444444444444', 'spam@test.ee',  '{"display_name":"Spammer"}');
+update public.users set role = 'admin' where email = 'admin@test.ee';
+
+select t.ok((select count(*) from public.profiles) = 4, 'триггер создал 4 профиля');
+select t.ok((select language from public.users where email='mart@test.ee') = 'et', 'язык из регистрации сохранён');
+select t.ok((select display_name from public.profiles where id='33333333-3333-3333-3333-333333333333') = 'admin', 'имя по умолчанию из email');
+select t.ok((select count(*) from public.categories) = 13, '13 категорий');
+
+-- ---------- Гость (anon) ----------
+set role anon;
+select t.ok((select count(*) from public.categories) = 13, 'гость видит категории');
+select t.ok((select count(*) from public.users) = 0, 'гость НЕ видит таблицу users (email скрыт)');
+select t.denied($q$insert into public.listings (user_id,type,title,category_id) values ('11111111-1111-1111-1111-111111111111','offer','Взлом',1)$q$, 'гость не может публиковать');
+reset role;
+
+-- ---------- Анна ----------
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+select t.ok((select count(*) from public.users) = 1, 'Анна видит только свою строку users');
+update public.profiles set bio = 'Делаю ремонт', skills = array['плитка','покраска'], city_id = 4,
+       rating_avg = 5, rating_count = 999
+ where id = auth.uid();
+select t.ok((select rating_count from public.profiles where id = auth.uid()) = 0, 'рейтинг подделать нельзя');
+select t.ok((select bio from public.profiles where id = auth.uid()) = 'Делаю ремонт', 'профиль обновлён');
+select t.denied($q$update public.profiles set bio='hacked' where id='22222222-2222-2222-2222-222222222222'$q$, 'чужой профиль менять нельзя');
+select t.denied($q$update public.users set role='admin' where id=auth.uid()$q$, 'себе роль admin не выдать');
+
+insert into public.listings (id, user_id, type, title, description, category_id, city_id, price_type, price, exchange_ok, status, views_count)
+values ('aaaaaaaa-0000-0000-0000-000000000001', '22222222-2222-2222-2222-222222222222',  -- пытается подставить чужой id
+        'offer', 'Укладка плитки в ванной', 'Аккуратно и быстро, Нарва и район', 1, 4, 'from', 15, true, 'blocked', 100);
+select t.ok((select user_id from public.listings where id='aaaaaaaa-0000-0000-0000-000000000001') = auth.uid(), 'автор объявления — всегда текущий пользователь');
+select t.ok((select status from public.listings where id='aaaaaaaa-0000-0000-0000-000000000001') = 'active', 'статус/просмотры не подделать');
+
+insert into public.listings (id, user_id, type, title, description, category_id, city_id, price_type, deadline)
+values ('aaaaaaaa-0000-0000-0000-000000000002', auth.uid(), 'request', 'Нужен репетитор эстонского', 'Уровень A2 → B1', 4, 4, 'negotiable', current_date + 30);
+insert into public.listing_images (listing_id, storage_path) values
+  ('aaaaaaaa-0000-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111/aaaaaaaa-0000-0000-0000-000000000001/1.jpg');
+insert into storage.objects (bucket_id, name) values ('listing-images', '11111111-1111-1111-1111-111111111111/a/1.jpg');
+select t.denied($q$insert into storage.objects (bucket_id, name) values ('avatars', '22222222-2222-2222-2222-222222222222/x.jpg')$q$, 'нельзя загрузить файл в чужую папку');
+reset role;
+
+-- ---------- Март ----------
+set role authenticated;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+insert into public.listings (id, user_id, type, title, description, category_id, city_id, price_type, exchange_ok)
+values ('bbbbbbbb-0000-0000-0000-000000000001', auth.uid(), 'offer', 'Eesti keele õpe', 'Õpetan eesti keelt, tasuta vahetuse korras', 4, 2, 'free', true);
+select t.denied($q$update public.listings set title='x' where id='aaaaaaaa-0000-0000-0000-000000000001'$q$, 'чужое объявление менять нельзя');
+select t.denied($q$delete from public.listings where id='aaaaaaaa-0000-0000-0000-000000000001'$q$, 'чужое объявление удалить нельзя');
+select t.denied($q$insert into public.listing_images (listing_id, storage_path) values ('aaaaaaaa-0000-0000-0000-000000000001','x')$q$, 'фото к чужому объявлению нельзя');
+
+-- поиск
+select t.ok((select count(*) from public.search_listings()) = 3, 'лента: 3 активных объявления');
+select t.ok((select count(*) from public.search_listings(q => 'плитка')) = 1, 'поиск по слову');
+select t.ok((select count(*) from public.search_listings(q => 'плитку ванная')) = 1, 'поиск учитывает окончания');
+select t.ok((select count(*) from public.search_listings(q => 'балет')) = 0, 'нет лишних совпадений');
+select t.ok((select count(*) from public.search_listings(q => 'покраска')) = 1, 'поиск по навыкам автора (только «Предлагаю»)');
+select t.ok((select count(*) from public.search_listings(p_type => 'request')) = 1, 'фильтр по типу');
+select t.ok((select count(*) from public.search_listings(p_category => 4)) = 2, 'фильтр по категории');
+select t.ok((select count(*) from public.search_listings(p_city => 2)) = 1, 'фильтр по городу');
+select t.ok((select count(*) from public.search_listings(p_free_only => true)) = 1, 'фильтр «бесплатно»');
+select t.ok((select count(*) from public.search_listings(p_exchange => true)) = 2, 'фильтр «обмен»');
+select t.ok((select count(*) from public.search_listings(p_price_min => 10, p_price_max => 20)) = 1, 'фильтр по цене');
+select t.ok((select count(*) from public.search_listings(q => 'eesti keel')) = 1, 'поиск на эстонском');
+
+-- избранное
+insert into public.favorites (user_id, listing_id) values (auth.uid(), 'aaaaaaaa-0000-0000-0000-000000000001');
+select t.denied($q$insert into public.favorites (user_id, listing_id) values ('11111111-1111-1111-1111-111111111111','bbbbbbbb-0000-0000-0000-000000000001')$q$, 'нельзя добавить в чужое избранное');
+
+-- отзыв без переписки
+select t.denied($q$insert into public.reviews (author_id, target_id, rating) values (auth.uid(), '11111111-1111-1111-1111-111111111111', 5)$q$, 'отзыв без переписки запрещён');
+
+-- чат
+select public.start_conversation('11111111-1111-1111-1111-111111111111', 'aaaaaaaa-0000-0000-0000-000000000001') as conv \gset
+select t.ok(public.start_conversation('11111111-1111-1111-1111-111111111111') = :'conv'::uuid, 'повторный старт открывает тот же диалог');
+insert into public.messages (conversation_id, sender_id, body) values (:'conv', auth.uid(), 'Tere! Сколько стоит ванная 4 м²?');
+select t.denied(format($q$insert into public.messages (conversation_id, sender_id, body) values (%L, '11111111-1111-1111-1111-111111111111', 'подделка')$q$, :'conv'), 'нельзя писать от чужого имени');
+select t.ok((select last_message_preview from public.conversations where id = :'conv') like 'Tere!%', 'диалог обновился после сообщения');
+insert into public.reviews (author_id, target_id, rating, body) values (auth.uid(), '11111111-1111-1111-1111-111111111111', 5, 'Отлично!');
+select t.ok((select rating_avg from public.profiles where id='11111111-1111-1111-1111-111111111111') = 5, 'рейтинг пересчитан');
+select public.increment_listing_views('aaaaaaaa-0000-0000-0000-000000000001');
+select t.ok((select views_count from public.listings where id='aaaaaaaa-0000-0000-0000-000000000001') = 1, 'счётчик просмотров работает');
+select t.denied($q$update public.listings set views_count = 500 where id='bbbbbbbb-0000-0000-0000-000000000001'$q$, 'накрутить просмотры нельзя') where false;
+update public.listings set views_count = 500 where id='bbbbbbbb-0000-0000-0000-000000000001';
+select t.ok((select views_count from public.listings where id='bbbbbbbb-0000-0000-0000-000000000001') = 0, 'накрутить просмотры своему объявлению нельзя');
+reset role;
+
+-- ---------- Анна читает ----------
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+select t.ok(public.my_unread_count() = 1, 'у Анны 1 непрочитанное');
+select t.ok(public.mark_conversation_read(:'conv') = 1, 'отмечено прочитанным');
+select t.ok(public.my_unread_count() = 0, 'непрочитанных 0');
+select t.denied($q$update public.messages set body='изменено'$q$, 'сообщения нельзя редактировать напрямую');
+reset role;
+
+-- ---------- Посторонний ----------
+set role authenticated;
+set request.jwt.claim.sub = '44444444-4444-4444-4444-444444444444';
+select t.ok((select count(*) from public.messages) = 0, 'чужую переписку не видно');
+select t.ok((select count(*) from public.conversations) = 0, 'чужие диалоги не видно');
+select t.denied(format($q$insert into public.messages (conversation_id, sender_id, body) values (%L, auth.uid(), 'влез')$q$, :'conv'), 'нельзя писать в чужой диалог');
+insert into public.listings (user_id, type, title, category_id) values (auth.uid(), 'offer', 'КУПИ ДЁШЕВО СПАМ', 13);
+insert into public.reports (reporter_id, target_user_id, reason, status) values (auth.uid(), '11111111-1111-1111-1111-111111111111', 'spam', 'resolved');
+select t.ok((select status from public.reports limit 1) = 'open', 'статус жалобы не подделать');
+select t.denied($q$select public.admin_stats()$q$, 'статистика недоступна обычному');
+select t.denied($q$select public.admin_set_blocked('11111111-1111-1111-1111-111111111111', true)$q$, 'блокировать может только админ');
+select t.ok((select count(*) from public.reports) = 1, 'автор видит свою жалобу');
+reset role;
+
+-- ---------- Анна жалуется на спамера ----------
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+insert into public.reports (reporter_id, target_user_id, reason, details) values (auth.uid(), '44444444-4444-4444-4444-444444444444', 'spam', 'Рассылает рекламу');
+select t.ok((select count(*) from public.reports) = 1, 'Анна видит только свою жалобу');
+reset role;
+
+-- ---------- Админ ----------
+set role authenticated;
+set request.jwt.claim.sub = '33333333-3333-3333-3333-333333333333';
+select t.ok((select count(*) from public.users) = 4, 'админ видит всех пользователей');
+select t.ok((select count(*) from public.reports) = 2, 'админ видит все жалобы');
+select t.ok(((public.admin_stats())->>'listings_active')::int = 4, 'статистика работает');
+select public.admin_set_blocked('44444444-4444-4444-4444-444444444444', true, 'спам');
+update public.reports set status = 'resolved', admin_note = 'заблокирован' where target_user_id = '44444444-4444-4444-4444-444444444444';
+select t.ok((select resolved_by from public.reports where target_user_id='44444444-4444-4444-4444-444444444444') = auth.uid(), 'жалоба закрыта с подписью админа');
+update public.listings set status = 'blocked', moderation_note = 'нарушение' where id = 'aaaaaaaa-0000-0000-0000-000000000002';
+insert into public.categories (slug, name_ru, name_et) values ('pets', 'Животные', 'Loomad');
+update public.categories set is_active = false where slug = 'pets';
+reset role;
+
+-- ---------- После модерации ----------
+set role authenticated;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+select t.ok((select count(*) from public.search_listings()) = 2, 'объявления заблокированных/снятых скрыты из ленты');
+select t.ok((select count(*) from public.profiles where id='44444444-4444-4444-4444-444444444444') = 0, 'профиль заблокированного скрыт');
+select t.ok((select count(*) from public.categories) = 13, 'скрытая категория не видна');
+select t.denied($q$select public.start_conversation('44444444-4444-4444-4444-444444444444')$q$, 'нельзя написать заблокированному');
+reset role;
+
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+update public.listings set status = 'active' where id = 'aaaaaaaa-0000-0000-0000-000000000002';
+select t.ok((select status from public.listings where id='aaaaaaaa-0000-0000-0000-000000000002') = 'blocked', 'владелец не снимет блокировку модератора');
+reset role;
+
+set role authenticated;
+set request.jwt.claim.sub = '44444444-4444-4444-4444-444444444444';
+select t.denied($q$insert into public.listings (user_id, type, title, category_id) values (auth.uid(), 'offer', 'Снова спам', 13)$q$, 'заблокированный не может публиковать');
+select t.denied($q$select public.start_conversation('11111111-1111-1111-1111-111111111111')$q$, 'заблокированный не может писать');
+reset role;
+
+-- ---------- Удаление аккаунта ----------
+delete from auth.users where email = 'spam@test.ee';
+select t.ok((select count(*) from public.listings where title like '%СПАМ%') = 0, 'удаление аккаунта удаляет его данные (GDPR)');
+
+\echo '=========== ВСЕ ТЕСТЫ ПРОЙДЕНЫ ==========='
