@@ -432,6 +432,12 @@ create policy reports_select on public.reports for select
 create policy reports_update on public.reports for update
   using (public.is_admin()) with check (public.is_admin());
 
+-- Права доступа к таблицам (новые проекты Supabase не выдают их автоматически).
+-- Что именно видно каждому — всё равно решают политики RLS выше.
+grant usage on schema public to anon, authenticated;
+grant select on all tables in schema public to anon, authenticated;
+grant insert, update, delete on all tables in schema public to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
 -- Гостям (anon) — только чтение публичного; запись запрещена на уровне прав
 revoke insert, update, delete on all tables in schema public from anon;
 
@@ -589,7 +595,10 @@ begin
   );
 end $$;
 
+grant execute on all functions in schema public to anon, authenticated;
 revoke execute on function public.admin_set_blocked(uuid, boolean, text) from anon;
+revoke execute on function public.set_my_language(public.app_lang) from anon;
+revoke execute on function public.my_unread_count() from anon;
 revoke execute on function public.admin_stats() from anon;
 revoke execute on function public.start_conversation(uuid, uuid) from anon;
 revoke execute on function public.mark_conversation_read(uuid) from anon;
