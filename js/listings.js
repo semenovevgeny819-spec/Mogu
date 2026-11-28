@@ -311,7 +311,8 @@ function bindOwner(l) {
     const { error } = await sb.from('listings').update({ status }).eq('id', l.id);
     if (error) return showMsg(view.querySelector('.page'), errText(error));
     state.flash = { type: 'ok', text: t(msg) };
-    routes.l(l.id);
+    await routes.l(l.id);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   });
   const q = (s) => view.querySelector(s);
   if (q('#toggle')) q('#toggle').onclick = (e) => setStatus(e.currentTarget, l.status === 'active' ? 'hidden' : 'active', l.status === 'active' ? 'msg_hidden' : 'msg_shown');

@@ -1,5 +1,5 @@
 // Service worker: кэширует оболочку приложения. Данные (Supabase) всегда идут из сети.
-const CACHE = 'mogu-v0.4.1';
+const CACHE = 'mogu-v0.4.2';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/core.js', 'js/auth.js', 'js/profile.js', 'js/listings.js', 'js/i18n.js', 'js/config.js', 'manifest.json', 'assets/icon-192.png'];
 
 self.addEventListener('install', (e) => {
