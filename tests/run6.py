@@ -23,14 +23,16 @@ with sync_playwright() as p:
     ctx.route('**/nsfwjs@*/**', lambda r: r.fulfill(body=open('/home/claude/test/fake_nsfw.js').read(), content_type='application/javascript'))
     errs=[]; pg=ctx.new_page(); pg.on('pageerror', lambda e: errs.append(str(e)))
     base='http://localhost:8765/'; W=pg.wait_for_selector
-    pg.goto(base); W('#email')
+    pg.goto(base+'#login'); W('#email')
     pg.evaluate(f"localStorage.setItem('stub_db', {json.dumps(json.dumps(DB))}); localStorage.setItem('stub_users', {json.dumps(json.dumps(USERS))})")
     def login(email,pw):
         pg.goto(base+'#login'); W('#password'); pg.fill('#email',email); pg.fill('#password',pw); pg.click('button[type=submit]'); W('.hero')
     def logout():
-        pg.goto(base+'#me'); W('#logout'); pg.click('#logout'); W('#password')
+        pg.goto(base+'#me'); W('#logout'); pg.click('#logout'); W('.hero')
     # ---- гость ----
-    pg.goto(base+'#l/'+LID); W('#email'); check(True,'гость без входа объявления не видит (только вход/регистрация/правила)')
+    pg.goto(base+'#l/'+LID); W('.ltitle-big')
+    check(pg.is_visible('text=Войдите, чтобы написать') and not pg.is_visible('#write') and pg.inner_text('#contacts')=='','гость видит объявление, но без «Написать» и контактов')
+    check('МОГУ только знакомит людей' in pg.inner_text('.page'),'гостю видно предупреждение об ответственности')
     pg.goto(base+'#register'); W('#name'); pg.click('a[href="#terms"]'); W('.terms')
     check('Ответственность' in pg.inner_text('.terms') and 'на свой риск' in pg.inner_text('.terms'),'правила открываются из регистрации (гостю)')
     pg.click('.mini [data-lang=et]'); W('text=Teenuse reeglid'); check('Vastutus' in pg.inner_text('.terms'),'правила на эстонском'); pg.click('.mini [data-lang=ru]')

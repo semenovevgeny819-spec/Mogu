@@ -375,3 +375,4 @@ body.in-chat main { padding-bottom: calc(86px + env(safe-area-inset-bottom)); }
 .terms h2 { font-size: 17px; margin: 0 0 6px; }
 .terms p { margin: 0; }
 .photos.checking { opacity: .6; pointer-events: none; }
+.login-btn { width: auto; min-height: 38px; padding: 0 14px; font-size: 14px; flex: none; }

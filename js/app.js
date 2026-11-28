@@ -25,6 +25,12 @@ document.addEventListener('click', async (ev) => {
   }
 });
 
+// Гость нажал «Войти» на объявлении/профиле — после входа вернуть его туда же
+document.addEventListener('click', (ev) => {
+  const a = ev.target.closest('a[href="#login"]');
+  if (a && state.guest && state.route && !PUBLIC.has(state.route)) state.afterLogin = state.route + (state.param ? '/' + state.param : '');
+});
+
 // «Назад»: если пришли из приложения — вернуться туда же, иначе по ссылке
 let inAppSteps = 0;
 document.addEventListener('click', (ev) => {
@@ -42,11 +48,14 @@ window.addEventListener('hashchange', () => {
 
 sb.auth.onAuthStateChange((event) => {
   if (event === 'PASSWORD_RECOVERY') { state.recoveryMode = true; setTimeout(() => go('reset')); }
-  else if (event === 'SIGNED_IN') { watchInbox(); if (state.route && PUBLIC.has(state.route)) setTimeout(() => go(HOME)); }
+  else if (event === 'SIGNED_IN') {
+    watchInbox(); state.guest = false;
+    if (state.route && PUBLIC.has(state.route)) setTimeout(() => { const to = state.afterLogin || HOME; state.afterLogin = null; go(to); });
+  }
   else if (event === 'SIGNED_OUT') {
     state.recoveryMode = false; state.checkedUid = null; stopInbox();
     try { sessionStorage.removeItem('mogu_lang_synced'); } catch {}
-    setTimeout(() => { if (state.route !== 'login') go('login'); });
+    setTimeout(() => { if (state.route !== 'login') go(HOME); });
   }
 });
 

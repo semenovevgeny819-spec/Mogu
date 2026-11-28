@@ -1,0 +1,31 @@
+from playwright.sync_api import sync_playwright
+import json
+exec(open('/home/claude/test/run6.py').read().split("with sync_playwright() as p:")[0])  # общие данные A, M, LID, DB, USERS, check
+with sync_playwright() as p:
+    b=p.chromium.launch(); ctx=b.new_context(viewport={'width':390,'height':844}, locale='ru-RU')
+    ctx.route('**/supabase-js*/**', lambda r: r.fulfill(body=STUB, content_type='application/javascript'))
+    ctx.route('**/fonts.g*/**', lambda r: r.abort())
+    ctx.route('**/storage/v1/object/public/**', lambda r: r.fulfill(body=FACE, content_type='image/jpeg'))
+    errs=[]; pg=ctx.new_page(); pg.on('pageerror', lambda e: errs.append(str(e)))
+    base='http://localhost:8765/'; W=pg.wait_for_selector
+    pg.goto(base+'#login'); W('#email')
+    pg.evaluate(f"localStorage.setItem('stub_db', {json.dumps(json.dumps(DB))}); localStorage.setItem('stub_users', {json.dumps(json.dumps(USERS))})")
+    pg.goto(base); W('.hero'); check('Укладка плитки' in pg.inner_text('#feed') and pg.is_visible('.login-btn'),'гость видит ленту и кнопку «Войти»')
+    pg.click('.tabbar a[href="#find"]'); W('#res .lcard'); check(True,'гость может искать')
+    pg.click('#res .lcard'); W('.ltitle-big'); check(pg.is_visible('text=Войдите, чтобы написать') and not pg.is_visible('#write') and pg.inner_text('#contacts')=='','объявление: без «Написать» и без контактов')
+    check(not pg.is_visible('#fav') and not pg.is_visible('#rep'),'гость не может в избранное и жаловаться')
+    pg.click('.author'); W('.phead h1'); check(pg.is_visible('text=Войдите, чтобы написать') and not pg.is_visible('#revbtn'),'профиль автора: без отзывов и чата')
+    pg.goto(base+'#l/'+LID); W('text=Войдите, чтобы написать'); pg.click('text=Войдите, чтобы написать'); W('#email')
+    pg.fill('#email','mart@x.ee'); pg.fill('#password','password2'); pg.click('button[type=submit]'); W('#write')
+    check(LID in pg.url,'после входа вернуло на то же объявление')
+    pg.goto(base+'#me'); W('#logout'); pg.click('#logout'); W('.hero'); check(pg.is_visible('.login-btn'),'после выхода — гостевая лента')
+    pg.click('.tabbar a[href="#chats"]'); W('#email'); check('Войдите или зарегистрируйтесь' in pg.inner_text('.flash'),'«Сообщения» гостю → вход с пояснением')
+    pg.fill('#email','mart@x.ee'); pg.fill('#password','password2'); pg.click('button[type=submit]'); W('.page')
+    pg.wait_for_timeout(500); check(pg.evaluate('location.hash')=='#chats','после входа — сразу в «Сообщения»')
+    pg.goto(base+'#me'); W('#logout'); pg.click('#logout'); W('.hero')
+    pg.click('.tabbar a[href="#new"]'); W('#email'); check(True,'«Создать» гостю → вход')
+    pg.goto(base+'#edit'); W('#email'); check(True,'редактирование профиля гостю закрыто')
+    pg.screenshot(path='g1_login.png')
+    check(not errs,'нет ошибок JavaScript '+str(errs))
+    b.close()
+print('ИТОГ:', 'ВСЁ ПРОЙДЕНО' if not fails else f'{len(fails)} ошибок: {fails}')

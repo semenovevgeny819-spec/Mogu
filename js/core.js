@@ -90,6 +90,7 @@ export function topbar(title = '', { back = null } = {}) {
   return `<header class="bar">
     ${back ? `<a class="icon-btn" href="#${esc(back)}" data-back aria-label="${esc(t('back'))}">←</a>` : `<a class="bar-brand" href="#home">${logo}<span>МОГУ</span></a>`}
     <div class="bar-title">${esc(title)}</div>
+    ${state.guest ? `<a class="btn small login-btn" href="#login">${esc(t('btn_login'))}</a>` : ''}
     ${langMini()}
   </header>`;
 }
@@ -98,6 +99,7 @@ export function topbar(title = '', { back = null } = {}) {
 export const routes = {};          // имя → функция(param)
 export const PUBLIC = new Set(['login', 'register', 'forgot', 'check']);
 export const OPEN = new Set(['terms']); // доступны и гостю, и вошедшему
+export const GUEST_OK = new Set(['home', 'find', 'l', 'u', 'terms']); // гость может смотреть, но не действовать
 export const HOME = 'home';
 
 // go(route) — заменить текущую страницу (после отправки формы и т. п.);
@@ -114,7 +116,12 @@ export async function render(full) {
   if (state.recoveryMode && session) route = 'reset';
   else if (OPEN.has(route)) { /* доступно всем */ }
   else if (session && (PUBLIC.has(route) || !routes[route])) route = HOME;
-  else if (!session && !PUBLIC.has(route)) { route = 'login'; param = undefined; }
+  else if (!session && !routes[route]) { route = HOME; param = undefined; }
+  else if (!session && !PUBLIC.has(route) && !GUEST_OK.has(route)) {
+    state.afterLogin = route + (param ? '/' + param : ''); // вернуть сюда после входа
+    state.flash = state.flash || { type: 'ok', text: t('login_needed') };
+    route = 'login'; param = undefined;
+  }
   // заблокированный аккаунт не пускаем ни на один экран (проверка раз за сессию)
   if (session && !PUBLIC.has(route) && !OPEN.has(route) && route !== 'reset' && state.checkedUid !== session.user.id) {
     const { data: acc } = await sb.from('users').select('is_blocked, language, role').eq('id', session.user.id).maybeSingle();
@@ -132,7 +139,7 @@ export async function render(full) {
   }
   const target = route + (param ? '/' + param : '');
   if ('#' + target !== location.hash) history.replaceState(null, '', '#' + target);
-  state.route = route; state.param = param || null;
+  state.route = route; state.param = param || null; state.guest = !session;
   await routes[route](param);
   window.scrollTo(0, 0);
 }

@@ -19,8 +19,8 @@ with sync_playwright() as p:
     def login(email,pw):
         pg.goto(base+'#login'); W('#password'); pg.fill('#email',email); pg.fill('#password',pw); pg.click('button[type=submit]'); W('.hero')
     def logout():
-        pg.goto(base+'#me'); W('#logout'); pg.click('#logout'); W('#password')
-    pg.goto(base); W('#email'); pg.evaluate('localStorage.clear()')
+        pg.goto(base+'#me'); W('#logout'); pg.click('#logout'); W('.hero')
+    pg.goto(base+'#login'); W('#email'); pg.evaluate('localStorage.clear()')
     login('anna@test.ee','password1')
     check('Станьте первым' in pg.inner_text('#feed'),'пустая лента — подсказка')
     pg.screenshot(path='l0_home_empty.png')
@@ -133,7 +133,7 @@ with sync_playwright() as p:
     logout()
     pg.evaluate("""(()=>{const u=JSON.parse(localStorage.getItem('stub_users')||'null')||{};})()""")
     pg.evaluate("""(()=>{let u=JSON.parse(localStorage.getItem('stub_users')); if(!u){u={'anna@test.ee':{id:'11111111-1111-1111-1111-111111111111',pw:'password1',confirmed:true,lang:'ru',role:'user'},'mart@x.ee':{id:'22222222-2222-2222-2222-222222222222',pw:'password2',confirmed:true,lang:'et',role:'user'}}} u['mart@x.ee'].blocked=true; localStorage.setItem('stub_users',JSON.stringify(u))})()""")
-    pg.fill('#email','mart@x.ee'); pg.fill('#password','password2'); pg.click('button[type=submit]'); W('text=заблокирован')
+    pg.goto(base+'#login'); W('#email'); pg.fill('#email','mart@x.ee'); pg.fill('#password','password2'); pg.click('button[type=submit]'); W('text=заблокирован')
     check(not pg.is_visible('.hero'),'заблокированный не попадает на Главную')
     # ---- узкий экран ----
     login('anna@test.ee','password1')

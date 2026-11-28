@@ -17,7 +17,8 @@ with sync_playwright() as p:
     base='http://localhost:8765/'
     W=pg.wait_for_selector
     # ---------- Этап 2 (регрессия) ----------
-    pg.goto(base); W('h1'); check(pg.inner_text('h1')=='Вход','гость → вход')
+    pg.goto(base); W('.hero'); check(pg.is_visible('.login-btn'),'гость видит ленту и кнопку «Войти»')
+    pg.click('.login-btn'); W('#email'); check(pg.inner_text('h1')=='Вход','«Войти» → экран входа')
     pg.click('text=Зарегистрироваться'); W('#name')
     pg.click('button[type=submit]'); check('Заполните' in pg.inner_text('.flash'),'пустая форма отклонена')
     pg.fill('#name','Март'); pg.fill('#email','mart@test.ee'); pg.fill('#password','password123'); pg.fill('#password2','password123')
@@ -90,9 +91,10 @@ with sync_playwright() as p:
     pg.screenshot(path='/home/claude/test/p6_delete.png', full_page=True)
     pg.click('#delcancel'); check(not pg.is_visible('#delword'),'отмена удаления')
     # выход/вход и блокировка
-    pg.click('#logout'); W('#password'); check(True,'выход')
+    pg.click('#logout'); W('.hero'); check(pg.is_visible('.login-btn'),'выход → гостевая лента')
     pg.goto(base+'#edit'); W('#password'); check(True,'редактирование закрыто без входа')
-    pg.fill('#email','anna@test.ee'); pg.fill('#password','password1'); pg.click('button[type=submit]'); W('.hero'); pg.goto(base+'#me'); W('.phead')
+    pg.fill('#email','anna@test.ee'); pg.fill('#password','password1'); pg.click('button[type=submit]'); W('#bio'); check(True,'после входа — туда, куда шёл (редактирование)')
+    pg.goto(base+'#me'); W('.phead')
     pg.click('#del'); pg.fill('#delword','УДАЛИТЬ'); pg.click('#delgo'); W('text=Аккаунт и все данные удалены')
     check(pg.evaluate('window.__rpc')[0]=='delete_my_account' and pg.evaluate('window.__signOutScope')=='local','аккаунт удалён, сессия сброшена')
     pg.fill('#email','anna@test.ee'); pg.fill('#password','password1'); pg.click('button[type=submit]'); W('text=Неверная')

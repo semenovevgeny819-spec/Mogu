@@ -29,7 +29,7 @@ with sync_playwright() as p:
     ctx.route('**/storage/v1/object/public/**', lambda r: r.fulfill(body=FACE, content_type='image/jpeg'))
     errs=[]; pg=ctx.new_page(); pg.on('pageerror', lambda e: errs.append(str(e)))
     base='http://localhost:8765/'; W=pg.wait_for_selector
-    pg.goto(base); W('#email')
+    pg.goto(base+'#login'); W('#email')
     pg.evaluate(f"localStorage.setItem('stub_db', {json.dumps(json.dumps(DB))}); localStorage.setItem('stub_users', {json.dumps(json.dumps(USERS))})")
     def login(email,pw):
         pg.goto(base+'#login'); W('#password'); pg.fill('#email',email); pg.fill('#password',pw); pg.click('button[type=submit]'); W('.hero')
@@ -96,7 +96,7 @@ with sync_playwright() as p:
     # закрепление: Март не видит панель
     pg.goto(base+'#l/aaaaaaaa-0000-0000-0000-000000000005'); W('.ltitle-big'); check(not pg.is_visible('.pinbox'),'обычный пользователь не видит закрепление')
     # админ
-    pg.goto(base+'#me'); W('#logout'); pg.click('#logout'); W('#password')
+    pg.goto(base+'#me'); W('#logout'); pg.click('#logout'); W('.hero')
     login('anna@test.ee','password1')
     pg.goto(base+'#l/aaaaaaaa-0000-0000-0000-000000000005'); W('.pinbox')
     check(True,'админ видит панель закрепления'); pg.click('[data-pin="7"]'); W('text=Объявление закреплено')
@@ -116,7 +116,7 @@ with sync_playwright() as p:
     check('Закреплено' not in pg.inner_text('.lmeta'),'снять закрепление')
     pg.click('[data-pin="36500"]'); W('text=Объявление закреплено'); check('бессрочно' in pg.inner_text('.pinbox'),'бессрочное закрепление')
     # автор не может закрепить сам (Март — автор, через правку)
-    pg.goto(base+'#me'); W('#logout'); pg.click('#logout'); W('#password'); login('mart@x.ee','password2')
+    pg.goto(base+'#me'); W('#logout'); pg.click('#logout'); W('.hero'); login('mart@x.ee','password2')
     pg.goto(base+'#ledit/aaaaaaaa-0000-0000-0000-000000000004'); W('#title'); pg.click('button[type=submit]'); W('text=Изменения сохранены')
     check('Закреплено' not in pg.inner_text('.lmeta'),'автор не закрепит своё объявление правкой')
     # узкий экран
