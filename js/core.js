@@ -190,7 +190,7 @@ export function timeAgo(iso) {
   if (sec < 86400 * 7) return rtf.format(-Math.floor(sec / 86400), 'day');
   return new Date(iso).toLocaleDateString(getLang() === 'et' ? 'et-EE' : 'ru-RU', { day: 'numeric', month: 'short' });
 }
-export const LISTING_COLS = 'id, user_id, type, title, description, category_id, city_id, price_type, price, exchange_ok, remote_ok, deadline, status, moderation_note, views_count, created_at, updated_at, images:listing_images(id, storage_path, sort_order), author:profiles(id, display_name, avatar_url, rating_avg, rating_count, city_id)';
+export const LISTING_COLS = 'id, user_id, type, title, description, category_id, city_id, price_type, price, exchange_ok, remote_ok, deadline, status, moderation_note, views_count, created_at, updated_at, images:listing_images(id, storage_path, sort_order), author:profiles!listings_user_id_fkey(id, display_name, avatar_url, rating_avg, rating_count, city_id)';
 export const sortImages = (l) => { l.images = (l.images || []).slice().sort((a, b) => a.sort_order - b.sort_order); return l; };
 
 export function listingCard(l, cats, cities) {

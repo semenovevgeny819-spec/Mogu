@@ -65,6 +65,9 @@ export function createClient() {
     const match = (r) => q.f.every((fn) => fn(r));
     async function run() {
       const d = db(); const u = meUser(); const uid = uidNow();
+      // как PostgREST: связь listings→profiles неоднозначна без явного указания внешнего ключа
+      if (q.op === 'select' && /(^|[\s,(:])profiles\(/.test(q.cols || '') && ['listings', 'favorites', 'reviews'].includes(table))
+        return { data: null, error: { code: 'PGRST201', message: "Could not embed because more than one relationship was found for 'listings' and 'profiles'" } };
       if (table === 'cities') return { data: CITIES, error: null };
       if (table === 'categories') return { data: CATS, error: null };
       if (table === 'reviews') return { data: [], error: null };
