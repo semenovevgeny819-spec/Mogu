@@ -268,8 +268,12 @@ routes.l = async (id) => {
       <p class="muted small">${esc(t('published', { when: timeAgo(l.created_at) }))} · ${esc(t('views_n', { n: l.views_count }))}</p>
     </div>` + bottomNav('');
 
-  // точки галереи
+  // точки галереи + просмотр на весь экран
   const g = view.querySelector('.gallery'), dots = view.querySelectorAll('.dots i');
+  if (g) g.addEventListener('click', (e) => {
+    const fig = e.target.closest('figure'); if (!fig) return;
+    openViewer(l.images.map((im) => imgUrl(im.storage_path)), [...g.children].indexOf(fig));
+  });
   if (g && dots.length) g.addEventListener('scroll', () => {
     const i = Math.round(g.scrollLeft / g.clientWidth); dots.forEach((d, k) => d.classList.toggle('on', k === i));
   }, { passive: true });
@@ -288,6 +292,37 @@ routes.l = async (id) => {
   };
   if (own) bindOwner(l);
 };
+
+// Просмотр фото на весь экран: листание, приближение двумя пальцами, закрыть — × / Esc / «Назад»
+function openViewer(urls, start = 0) {
+  const v = document.createElement('div');
+  v.className = 'viewer'; v.setAttribute('role', 'dialog'); v.setAttribute('aria-modal', 'true');
+  v.innerHTML = `<div class="vtrack">${urls.map((u) => `<figure><img src="${esc(u)}" alt=""></figure>`).join('')}</div>
+    <button type="button" class="vclose" aria-label="${esc(t('close'))}">×</button>
+    ${urls.length > 1 ? `<div class="vcount" aria-live="polite">${start + 1} / ${urls.length}</div>` : ''}`;
+  document.body.appendChild(v);
+  document.body.style.overflow = 'hidden';
+  const track = v.querySelector('.vtrack'), count = v.querySelector('.vcount');
+  requestAnimationFrame(() => { track.scrollLeft = start * track.clientWidth; });
+  track.addEventListener('scroll', () => {
+    if (count) count.textContent = `${Math.round(track.scrollLeft / track.clientWidth) + 1} / ${urls.length}`;
+  }, { passive: true });
+  const close = () => {
+    v.remove(); document.body.style.overflow = '';
+    document.removeEventListener('keydown', onKey); window.removeEventListener('popstate', onPop);
+  };
+  const onKey = (e) => {
+    if (e.key === 'Escape') { history.back(); }
+    if (e.key === 'ArrowRight') track.scrollBy({ left: track.clientWidth, behavior: 'smooth' });
+    if (e.key === 'ArrowLeft') track.scrollBy({ left: -track.clientWidth, behavior: 'smooth' });
+  };
+  const onPop = () => close();
+  history.pushState({ viewer: 1 }, '', location.href); // системная кнопка «Назад» закрывает просмотр
+  document.addEventListener('keydown', onKey);
+  window.addEventListener('popstate', onPop);
+  v.querySelector('.vclose').onclick = () => history.back();
+  v.querySelector('.vclose').focus();
+}
 
 function ownerPanel(l) {
   const canToggle = l.status === 'active' || l.status === 'hidden';

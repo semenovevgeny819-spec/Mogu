@@ -30,6 +30,7 @@ document.addEventListener('click', (ev) => {
 });
 
 window.addEventListener('hashchange', () => {
+  if (document.querySelector('.viewer')) return;
   inAppSteps++;
   const r = location.hash.slice(1);
   const cur = state.route + (state.param ? '/' + state.param : '');
