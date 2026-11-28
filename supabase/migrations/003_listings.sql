@@ -20,12 +20,12 @@ create trigger listings_normalize before insert or update on public.listings
 -- Фото объявления: максимум 5, и только из папки «<автор>/<объявление>/» в хранилище
 create or replace function public.check_listing_image() returns trigger
 language plpgsql security definer set search_path = public as $$
-declare owner uuid;
+declare v_author uuid;
 begin
-  select user_id into owner from public.listings where id = new.listing_id;
-  if owner is null then raise exception 'listing_not_found'; end if;
+  select user_id into v_author from public.listings where id = new.listing_id;
+  if v_author is null then raise exception 'listing_not_found'; end if;
   if not public.is_admin() and auth.uid() is not null then
-    if new.storage_path not like owner::text || '/' || new.listing_id::text || '/%'
+    if new.storage_path not like v_author::text || '/' || new.listing_id::text || '/%'
        or new.storage_path like '%..%' then
       raise exception 'image_path_not_allowed';
     end if;
