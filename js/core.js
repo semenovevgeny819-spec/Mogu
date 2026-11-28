@@ -41,8 +41,8 @@ export function errText(e) {
   if (m.includes('review_requires_conversation')) return t('err_review_needs_chat');
   if (m.includes('user_unavailable') || m.includes('account_blocked')) return t('err_user_unavailable');
   if (m.includes('cannot_message_self')) return t('err_self_message');
-  if (m.includes('profile_contacts_phone_check') || m.includes('profile_contacts_whatsapp_check')) return t('err_phone');
-  if (m.includes('profile_contacts_telegram_check')) return t('err_telegram');
+  if (m.includes('profile_contacts_phone_check') || m.includes('profile_contacts_whatsapp_check') || m.includes('pc_phone') || m.includes('pc_whatsapp')) return t('err_phone');
+  if (m.includes('profile_contacts_telegram_check') || m.includes('pc_telegram')) return t('err_telegram');
   if (m.includes('image_path_not_allowed')) return t('err_photo');
   if (m.includes('row-level security') || code === '42501') return t('err_forbidden');
   if (m.includes('avatar_not_allowed')) return t('err_photo');
