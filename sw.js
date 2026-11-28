@@ -1,5 +1,5 @@
 // Service worker: кэширует оболочку приложения. Данные (Supabase) всегда идут из сети.
-const CACHE = 'mogu-v0.4.4';
+const CACHE = 'mogu-v0.4.5';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/core.js', 'js/auth.js', 'js/profile.js', 'js/listings.js', 'js/i18n.js', 'js/config.js', 'manifest.json', 'assets/icon-192.png'];
 
 self.addEventListener('install', (e) => {
@@ -13,7 +13,7 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   // сначала сеть (свежая версия), при отсутствии сети — кэш
   e.respondWith(
-    fetch(e.request).then((r) => { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); return r; })
+    fetch(e.request, { cache: 'no-cache' }).then((r) => { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); return r; })
       .catch(() => caches.match(e.request).then((r) => r || caches.match('index.html')))
   );
 });
