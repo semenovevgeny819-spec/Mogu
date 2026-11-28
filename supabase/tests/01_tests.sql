@@ -336,3 +336,24 @@ insert into public.listing_images (listing_id, storage_path, thumb_path) values 
 select t.ok((select thumb_path from public.listing_images where listing_id = 'dddddddd-0000-0000-0000-000000000001') like '%a-t.jpg', 'превью сохраняется');
 reset role;
 \echo '=========== ЭТАП 6: ТЕСТЫ ПРОЙДЕНЫ ==========='
+
+-- ---------- ЭТАП 7: админ-панель (жалобы) ----------
+set role authenticated;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+insert into public.reports (reporter_id, target_user_id, reason, details) values (auth.uid(), '11111111-1111-1111-1111-111111111111', 'other', 'проверка этапа 7');
+select t.denied($q$select public.admin_list_reports()$q$, 'список жалоб недоступен обычному');
+select t.denied($q$select public.admin_resolve_report((select id from public.reports where details='проверка этапа 7'), 'resolved', 'x')$q$, 'закрывать жалобы может только админ');
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '33333333-3333-3333-3333-333333333333';
+select t.ok((public.admin_list_reports()::text) like '%проверка этапа 7%', 'админ видит открытую жалобу в очереди');
+select t.ok((public.admin_list_reports('resolved')::text) not like '%проверка этапа 7%', 'фильтр по статусу: открытая не попадает в resolved');
+select t.denied($q$select public.admin_resolve_report((select id from public.reports where details='проверка этапа 7'), 'open', null)$q$, 'нельзя вернуть жалобу в open');
+select public.admin_resolve_report((select id from public.reports where details='проверка этапа 7'), 'rejected', '  не нарушение  ');
+select t.ok((select status from public.reports where details='проверка этапа 7') = 'rejected', 'жалоба отклонена');
+select t.ok((select admin_note from public.reports where details='проверка этапа 7') = 'не нарушение', 'заметка сохраняется без пробелов по краям');
+select t.ok((select resolved_by from public.reports where details='проверка этапа 7') = auth.uid(), 'на закрытой жалобе стоит подпись админа');
+select t.ok((public.admin_list_reports()::text) not like '%проверка этапа 7%', 'закрытая жалоба ушла из очереди');
+select t.denied($q$select public.admin_resolve_report('00000000-0000-0000-0000-000000000000', 'resolved', null)$q$, 'несуществующая жалоба даёт ошибку');
+reset role;
+\echo '=========== ЭТАП 7: ТЕСТЫ ПРОЙДЕНЫ ==========='

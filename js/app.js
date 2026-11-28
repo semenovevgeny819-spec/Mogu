@@ -5,6 +5,7 @@ import './profile.js';
 import './listings.js';
 import './search.js';
 import './social.js';
+import './admin.js';
 import { watchInbox, stopInbox } from './chat.js';
 
 // Переключатель языка — работает на любом экране, введённое не теряется

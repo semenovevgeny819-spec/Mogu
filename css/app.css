@@ -376,3 +376,14 @@ body.in-chat main { padding-bottom: calc(86px + env(safe-area-inset-bottom)); }
 .terms p { margin: 0; }
 .photos.checking { opacity: .6; pointer-events: none; }
 .login-btn { width: auto; min-height: 38px; padding: 0 14px; font-size: 14px; flex: none; }
+
+/* Админ-панель */
+.adm-tabs, .adm-filter { margin-bottom: 14px; }
+.adm-tab { color: var(--ink); text-decoration: none; }
+.adm-tab.on { color: var(--brand); border-color: var(--brand); }
+.adm-item h2 { font-size: 17px; margin: 0 0 6px; }
+.adm-item .field { margin-top: 10px; }
+.adm-item .field input[readonly] { opacity: .6; }
+.adm-item a { color: var(--brand); }
+.adm-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.adm-actions .btn { width: auto; }

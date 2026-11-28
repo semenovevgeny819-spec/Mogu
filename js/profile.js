@@ -97,6 +97,7 @@ routes.me = async () => {
         <div class="row"><span>${esc(t('email'))}</span><b>${esc(acc.email)}</b></div>
         <div class="row"><span>${esc(t('language'))}</span>${langPicker()}</div>
         <a class="rowlink" href="#terms"><span>${esc(t('terms_title'))}</span><i aria-hidden="true">›</i></a>
+        ${admin ? `<a class="rowlink" href="#admin"><span>${esc(t('adm_open'))}</span><i aria-hidden="true">›</i></a>` : ''}
         ${admin ? `<button type="button" class="btn ghost" id="modtest">${esc(t('mod_test'))}</button><div id="modres"></div>` : ''}
         <button class="btn ghost" id="logout">${esc(t('btn_logout'))}</button>
         <button class="btn danger-link" id="del">${esc(t('delete_account'))}</button>
