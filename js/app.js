@@ -3,6 +3,7 @@ import { sb, view, state, t, setLang, PUBLIC, HOME, go, render, rerender } from 
 import './auth.js';
 import './profile.js';
 import './listings.js';
+import './search.js';
 
 // Переключатель языка — работает на любом экране, введённое не теряется
 document.addEventListener('click', async (ev) => {
@@ -11,7 +12,7 @@ document.addEventListener('click', async (ev) => {
   setLang(b.dataset.lang);
   try { sessionStorage.setItem('mogu_lang_synced', '1'); } catch {}
   const { data: { session } } = await sb.auth.getSession();
-  if (session) sb.rpc('set_my_language', { p_lang: b.dataset.lang });
+  if (session) sb.rpc('set_my_language', { p_lang: b.dataset.lang }).then(() => {}); // запрос уходит только при .then/await
   const saved = [...view.querySelectorAll('input:not([type=file]), textarea, select')]
     .filter((i) => i.id).map((i) => [i.id, i.type === 'checkbox' ? i.checked : i.value]);
   await rerender();

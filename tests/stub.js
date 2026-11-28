@@ -72,6 +72,7 @@ export function createClient() {
       if (table === 'categories') return { data: CATS, error: null };
       if (table === 'reviews') return { data: [], error: null };
       if (table === 'users') { const s = session(); return { data: [{ email: s.user.email, role: u.role, is_blocked: !!u.blocked, language: u.lang }], error: null }; }
+      if (table === 'listings' && q.op === 'insert' && q.val.pinned_until) q.val = { ...q.val, pinned_until: null };
       if (table === 'profiles' && q.op === 'update') {
         const p = d.profiles.find((p) => match(p) && p.id === uid); if (!p) return { data: null, error: null };
         const o = q.val;
@@ -102,8 +103,10 @@ export function createClient() {
       }
       if (q.op === 'update') {
         const own = (r) => table === 'listings' ? r.user_id === uid : table === 'listing_images' ? d.listings.find((l) => l.id === r.listing_id)?.user_id === uid : true;
-        d[table].filter((r) => match(r) && own(r) && (table !== 'listings' || visibleListing(r))).forEach((r) => {
-          Object.assign(r, q.val);
+        const admin = ['admin', 'moderator'].includes(u?.role);
+        d[table].filter((r) => match(r) && (own(r) || (admin && table === 'listings')) && (table !== 'listings' || visibleListing(r) || admin)).forEach((r) => {
+          const v = { ...q.val }; if (table === 'listings' && !admin) delete v.pinned_until;
+          Object.assign(r, v);
           if (table === 'listings' && (r.price_type === 'free' || r.price_type === 'negotiable')) r.price = null;
         });
         saveDb(d); return { data: null, error: null };
@@ -134,11 +137,47 @@ export function createClient() {
       Object.keys(d.files).filter((k) => k.startsWith(pre)).forEach((k) => { const rest = k.slice(pre.length).split('/'); names.set(rest[0], rest.length > 1 ? null : 'x'); });
       return { data: [...names].map(([name, id]) => ({ name, id })), error: null }; },
   }) };
-  return { auth, from, storage, async rpc(n, a) {
+  function searchListings(a) {
+    const d = db(); const now = new Date();
+    const stem = (w) => w.toLowerCase().slice(0, Math.max(3, w.length - 2));
+    const words = (a.q || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 2).map(stem);
+    let rows = d.listings.filter((l) => l.status === 'active').filter((l) => {
+      if (words.length) {
+        const prof = d.profiles.find((p) => p.id === l.user_id);
+        const text = (l.title + ' ' + (l.description || '')).toLowerCase();
+        const skills = l.type === 'offer' ? (prof?.skills || []).join(' ').toLowerCase() : '';
+        const has = (txt) => words.every((w) => txt.split(/[^\p{L}\p{N}]+/u).some((t) => t.startsWith(w)));
+        if (!has(text) && !has(skills)) return false;
+      }
+      if (a.p_type && l.type !== a.p_type) return false;
+      if (a.p_category && l.category_id !== a.p_category) return false;
+      if (a.p_city && !(l.city_id === a.p_city || l.remote_ok || l.city_id === 1)) return false;
+      if (a.p_free_only && l.price_type !== 'free') return false;
+      if (a.p_exchange && !l.exchange_ok) return false;
+      if (a.p_remote && !l.remote_ok) return false;
+      if (a.p_price_min != null && !(l.price != null && l.price >= a.p_price_min)) return false;
+      if (a.p_price_max != null && !(l.price_type === 'free' || (l.price != null && l.price <= a.p_price_max))) return false;
+      return true;
+    });
+    const pin = (l) => (['new', 'relevance'].includes(a.p_sort || 'new') && l.pinned_until && new Date(l.pinned_until) > now ? 0 : 1);
+    rows.sort((x, y) => pin(x) - pin(y)
+      || (a.p_sort === 'price_asc' ? (x.price || 0) - (y.price || 0) : 0)
+      || (a.p_sort === 'price_desc' ? (y.price ?? -1) - (x.price ?? -1) : 0)
+      || (y.created_at > x.created_at ? 1 : -1));
+    window.__lastSearch = a;
+    return rows.slice(a.p_offset || 0, (a.p_offset || 0) + (a.p_limit || 20)).map((l) => withEmbeds(d, l));
+  }
+  function rpc(n, a = {}) {
     (window.__rpcs ||= []).push([n, a]); window.__rpc = [n, a];
-    if (n === 'delete_my_account') { const u = users(); const s = session(); delete u[s.user.email]; LS.set('stub_users', u); }
-    if (n === 'set_my_language') { const u = users(); const e = session()?.user?.email; if (e && u[e]) { u[e].lang = a.p_lang; LS.set('stub_users', u); } }
-    if (n === 'increment_listing_views') { const d = db(); const l = d.listings.find((l) => l.id === a.p_listing); if (l && l.user_id !== uidNow()) { l.views_count++; saveDb(d); } }
-    return { error: null };
-  } };
+    const exec = async () => {
+      if (n === 'search_listings') return { data: searchListings(a), error: null };
+      if (n === 'delete_my_account') { const u = users(); const s = session(); delete u[s.user.email]; LS.set('stub_users', u); }
+      if (n === 'set_my_language') { const u = users(); const e = session()?.user?.email; if (e && u[e]) { u[e].lang = a.p_lang; LS.set('stub_users', u); } }
+      if (n === 'increment_listing_views') { const d = db(); const l = d.listings.find((l) => l.id === a.p_listing); if (l && l.user_id !== uidNow()) { l.views_count++; saveDb(d); } }
+      return { data: null, error: null };
+    };
+    const b = { select: () => b, then: (res, rej) => exec().then(res, rej) };
+    return b;
+  }
+  return { auth, from, storage, rpc };
 }

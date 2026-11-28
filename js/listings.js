@@ -1,7 +1,7 @@
 // Этап 4: объявления — лента, создание/редактирование с фото, страница объявления, мои, избранное.
 import { sb, view, esc, t, getLang, state, errText, takeFlash, showError, showMsg, withBusy, routes, go,
          topbar, bottomNav, getCities, cityName, getCategories, catName, avatarHtml, imgUrl, priceText,
-         timeAgo, listingCard, LISTING_COLS, sortImages, fitJpeg, myId } from './core.js';
+         timeAgo, listingCard, LISTING_COLS, sortImages, fitJpeg, myId, isPinned, isAdmin } from './core.js';
 
 const MAX_PHOTOS = 5;
 const PAGE = 20;
@@ -19,6 +19,7 @@ routes.home = async () => {
         <a class="hero-card offer" href="#new/offer"><b>${esc(t('cta_offer'))}</b><span>${esc(t('cta_offer_sub'))}</span></a>
         <a class="hero-card request" href="#new/request"><b>${esc(t('cta_request'))}</b><span>${esc(t('cta_request_sub'))}</span></a>
       </div>
+      <div class="cats scroll" id="cats" aria-label="${esc(t('categories'))}"></div>
       <div class="feed-head"><h1>${esc(t('fresh'))}</h1></div>
       <div class="seg three" role="group" aria-label="${esc(t('feed_filter'))}">
         ${['all', 'offer', 'request'].map((k) => `<button type="button" data-type="${k}" aria-pressed="${k === type}">${esc(t('feed_' + k))}</button>`).join('')}
@@ -30,13 +31,12 @@ routes.home = async () => {
   let cats, cities;
   try { [cats, cities] = await Promise.all([getCategories(), getCities()]); }
   catch (e) { feed.outerHTML = `<div class="flash err">${esc(errText(e))}</div>`; return; }
+  view.querySelector('#cats').innerHTML = cats.map((c) => `<a href="#find/${c.id}"><span aria-hidden="true">${esc(c.icon)}</span>${esc(catName(c))}</a>`).join('');
 
   async function load(reset) {
     if (reset) { offset = 0; feed.innerHTML = `<p class="muted">${esc(t('loading'))}</p>`; }
-    let q = sb.from('listings').select(LISTING_COLS).eq('status', 'active').order('created_at', { ascending: false }).range(offset, offset + PAGE - 1);
     const cur = sessionStorage.getItem('mogu_feed_type') || 'all';
-    if (cur !== 'all') q = q.eq('type', cur);
-    const { data, error } = await q;
+    const { data, error } = await sb.rpc('search_listings', { p_type: cur === 'all' ? null : cur, p_sort: 'new', p_limit: PAGE, p_offset: offset }).select(LISTING_COLS);
     if (reset) feed.innerHTML = '';
     if (error) { feed.insertAdjacentHTML('beforeend', `<div class="flash err">${esc(errText(error))}</div>`); return; }
     if (!data.length && offset === 0) feed.innerHTML = `<div class="empty"><p>${esc(t('feed_empty'))}</p><a class="btn" href="#new/offer">${esc(t('cta_offer'))}</a></div>`;
@@ -235,7 +235,7 @@ routes.l = async (id) => {
     const { data } = await sb.from('favorites').select('listing_id').eq('user_id', uid).eq('listing_id', id).maybeSingle();
     fav = !!data;
     const seenKey = 'mogu_seen_' + id;
-    if (!sessionStorage.getItem(seenKey)) { sessionStorage.setItem(seenKey, '1'); sb.rpc('increment_listing_views', { p_listing: id }); }
+    if (!sessionStorage.getItem(seenKey)) { sessionStorage.setItem(seenKey, '1'); sb.rpc('increment_listing_views', { p_listing: id }).then(() => {}); }
   }
   const cat = cats.find((c) => c.id === l.category_id), city = cities.find((c) => c.id === l.city_id);
   const a = l.author || {};
@@ -252,7 +252,7 @@ routes.l = async (id) => {
       ${takeFlash()}
       ${l.images.length ? `<div class="gallery" tabindex="0" aria-label="${esc(t('f_photos'))}">${l.images.map((im, i) => `<figure><img src="${esc(imgUrl(im.storage_path))}" alt="" ${i ? 'loading="lazy"' : ''}></figure>`).join('')}</div>
         ${l.images.length > 1 ? `<div class="dots" aria-hidden="true">${l.images.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div>` : ''}` : ''}
-      <div class="lmeta"><span class="pill ${l.type}">${esc(t(l.type === 'offer' ? 'type_offer' : 'type_request'))}</span>
+      <div class="lmeta">${isPinned(l) ? `<span class="pill pin">${esc(t('pinned'))}</span>` : ''}<span class="pill ${l.type}">${esc(t(l.type === 'offer' ? 'type_offer' : 'type_request'))}</span>
         ${l.status !== 'active' ? `<span class="pill st-${esc(l.status)}">${esc(t('status_' + l.status))}</span>` : ''}
         ${l.exchange_ok ? `<span class="pill ex">${esc(t('exchange_short'))}</span>` : ''}</div>
       <h1 class="ltitle-big">${esc(l.title)}</h1>
@@ -260,6 +260,7 @@ routes.l = async (id) => {
       ${l.status === 'blocked' && l.moderation_note ? `<div class="flash err">${esc(t('blocked_note', { note: l.moderation_note }))}</div>` : ''}
       ${!own && uid ? `<button class="btn ghost fav ${fav ? 'on' : ''}" id="fav" aria-pressed="${fav}">${esc(t(fav ? 'in_favorites' : 'to_favorites'))}</button>` : ''}
       ${own ? ownerPanel(l) : ''}
+      ${isAdmin() && l.status === 'active' ? pinPanel(l) : ''}
       ${l.description ? `<section class="psec"><h2>${esc(t('description'))}</h2><p class="pre">${esc(l.description)}</p></section>` : ''}
       <dl class="facts">${facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
       <a class="author" href="#u/${esc(a.id)}">${avatarHtml(a, 'md')}<div><b>${esc(a.display_name || '—')}</b>
@@ -291,7 +292,30 @@ routes.l = async (id) => {
     favBtn.textContent = t(!on ? 'in_favorites' : 'to_favorites');
   };
   if (own) bindOwner(l);
+  view.querySelectorAll('[data-pin]').forEach((b) => b.addEventListener('click', () => withBusy(b, async () => {
+    const days = b.dataset.pin;
+    const until = days === 'off' ? null : new Date(Date.now() + Number(days) * 86400000).toISOString();
+    const { error } = await sb.from('listings').update({ pinned_until: until }).eq('id', l.id);
+    if (error) return showMsg(view.querySelector('.page'), errText(error));
+    state.flash = { type: 'ok', text: t(until ? 'pin_done' : 'pin_removed') };
+    await routes.l(l.id);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  })));
 };
+
+function pinPanel(l) {
+  const fmt = (d) => new Date(d).toLocaleDateString(getLang() === 'et' ? 'et-EE' : 'ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+  const pinned = isPinned(l);
+  return `<div class="pinbox">
+    <b>${esc(t('pin_title'))}</b>
+    <p class="muted small">${esc(pinned ? (new Date(l.pinned_until).getFullYear() > 2100 ? t('pin_forever_now') : t('pin_until', { d: fmt(l.pinned_until) })) : t('pin_hint'))}</p>
+    <div class="pin-row">
+      <button class="btn ghost" data-pin="7">${esc(t('pin_7'))}</button>
+      <button class="btn ghost" data-pin="30">${esc(t('pin_30'))}</button>
+      <button class="btn ghost" data-pin="36500">${esc(t('pin_forever'))}</button>
+      ${pinned ? `<button class="btn danger-link" data-pin="off">${esc(t('pin_off'))}</button>` : ''}
+    </div></div>`;
+}
 
 // Просмотр фото на весь экран: листание, приближение двумя пальцами, закрыть — × / Esc / «Назад»
 function openViewer(urls, start = 0) {

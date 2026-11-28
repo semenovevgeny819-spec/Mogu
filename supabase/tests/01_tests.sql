@@ -241,3 +241,46 @@ delete from public.listings where id='cccccccc-0000-0000-0000-000000000001';
 select t.ok((select count(*) from public.listing_images where listing_id='cccccccc-0000-0000-0000-000000000001') = 0, 'удаление объявления удаляет записи о фото');
 reset role;
 \echo '=========== ЭТАП 4: ТЕСТЫ ПРОЙДЕНЫ ==========='
+
+-- ================= Этап 5: поиск и закрепление =================
+set role authenticated;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+insert into public.listings (id, user_id, type, title, category_id, city_id, price_type, price, remote_ok)
+values ('dddddddd-0000-0000-0000-000000000001', auth.uid(), 'offer', 'Онлайн-уроки гитары', 4, 3, 'fixed', 30, true),
+       ('dddddddd-0000-0000-0000-000000000002', auth.uid(), 'offer', 'Сайт под ключ', 6, 1, 'from', 300, false);
+select t.ok((select count(*) from public.search_listings(p_city => 4)) = 3, 'город: свои + «Вся Эстония» + удалённо (3)');
+select t.ok((select count(*) from public.search_listings(p_remote => true)) = 1, 'фильтр «удалённо»');
+select t.ok((select title from public.search_listings(p_sort => 'price_desc') limit 1) = 'Сайт под ключ', 'сортировка: дороже');
+select t.ok((select title from public.search_listings(p_sort => 'price_asc', p_free_only => false) limit 1) = 'Eesti keele õpe', 'сортировка: дешевле (бесплатное первым)');
+select t.ok((select count(*) from public.search_listings(q => 'гитара')) = 1, 'поиск «гитара» находит «гитары»');
+select t.ok((select count(*) from public.search_listings(q => 'уроки онлайн', p_category => 4)) = 1, 'слова + категория');
+-- закрепление: пользователь не может
+update public.listings set pinned_until = now() + interval '7 days' where id = 'dddddddd-0000-0000-0000-000000000002';
+select t.ok((select pinned_until from public.listings where id = 'dddddddd-0000-0000-0000-000000000002') is null, 'пользователь не может закрепить своё объявление');
+insert into public.listings (user_id, type, title, category_id, pinned_until) values (auth.uid(), 'offer', 'Хитрое', 13, now() + interval '1 year');
+select t.ok((select pinned_until from public.listings where title = 'Хитрое') is null, 'и не может создать сразу закреплённым');
+delete from public.listings where title = 'Хитрое';
+reset role;
+-- админ закрепляет
+set role authenticated;
+set request.jwt.claim.sub = '33333333-3333-3333-3333-333333333333';
+update public.listings set pinned_until = now() + interval '7 days' where id = 'dddddddd-0000-0000-0000-000000000002';
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+select t.ok((select title from public.search_listings() limit 1) = 'Сайт под ключ', 'закреплённое — первым в ленте');
+select t.ok((select title from public.search_listings(p_sort => 'price_asc') limit 1) <> 'Сайт под ключ', 'при сортировке по цене закрепление не мешает');
+select t.ok((select title from public.search_listings(q => 'гитара') limit 1) = 'Онлайн-уроки гитары', 'закреплённое не попадает в чужой поиск');
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+update public.listings set title = 'Сайт под ключ (новое)' where id = 'dddddddd-0000-0000-0000-000000000002';
+select t.ok((select pinned_until from public.listings where id = 'dddddddd-0000-0000-0000-000000000002') is not null, 'правка автором не снимает закрепление');
+reset role;
+set request.jwt.claim.sub = '';
+update public.listings set pinned_until = now() - interval '1 minute', created_at = now() - interval '1 day' where id = 'dddddddd-0000-0000-0000-000000000002';
+set role anon;
+select t.ok((select title from public.search_listings() limit 1) <> 'Сайт под ключ (новое)', 'истёкшее закрепление больше не поднимает');
+select t.ok((select count(*) from public.search_listings()) >= 4, 'гость может искать');
+reset role;
+\echo '=========== ЭТАП 5: ТЕСТЫ ПРОЙДЕНЫ ==========='
