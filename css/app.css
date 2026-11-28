@@ -292,3 +292,86 @@ input[type=date] { font: inherit; font-size: 16px; color: var(--ink); background
 .pin-row .btn { font-size: 14px; min-height: 44px; padding: 0 6px; }
 .pin-row .danger-link { grid-column: 1 / -1; }
 .hero + .cats { margin-top: -6px; }
+
+/* ----- этап 6: меню со счётчиком ----- */
+.tabbar a { position: relative; }
+.nbadge { position: absolute; top: 2px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px;
+  background: var(--brand); color: #fff; font: 800 11px/18px Manrope, sans-serif; text-align: center; }
+.nbadge[hidden] { display: none; }
+
+/* ----- выбор: предложить / мне нужно ----- */
+.choose-h { font-size: 24px; margin: 8px 0 16px; }
+.choose { display: grid; gap: 12px; }
+.choose .hero-card { min-height: 130px; }
+.choose .hero-card b { font-size: 24px; }
+
+/* ----- кнопки на объявлении/профиле ----- */
+.cta-row { display: grid; grid-template-columns: 1fr 56px; gap: 8px; }
+.cta-row .fav { font-size: 22px; padding: 0; }
+.phead + .btn, .phead ~ #write { margin-bottom: 16px; }
+.safety { font-size: 13px; color: var(--mute); background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 0; }
+.safety a { color: var(--ink); font-weight: 700; }
+.report-link { color: var(--err); justify-self: start; }
+.contacts { display: grid; gap: 8px; }
+.cbtn { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 14px; min-height: 52px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; color: var(--ink); text-decoration: none; }
+.cbtn span { color: var(--mute); font-size: 14px; }
+.cbtn b { white-space: nowrap; }
+.contacts-edit { gap: 10px; }
+.contacts-edit .hint { margin: 0; }
+form.report, form.review { display: grid; gap: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-top: 10px; }
+.stars-in { display: flex; gap: 4px; }
+.stars-in button { width: 48px; height: 48px; border: 0; background: none; font-size: 34px; line-height: 1; color: var(--line); cursor: pointer; padding: 0; }
+.stars-in button.on { color: #E8A317; }
+.stars-in button:focus-visible { outline: 3px solid var(--brand); border-radius: 8px; }
+
+/* ----- список диалогов ----- */
+.chatlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.chatlist a { display: flex; gap: 12px; align-items: center; padding: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; color: var(--ink); text-decoration: none; }
+.chatlist a.unread { border-color: var(--brand); }
+.cl-body { flex: 1; display: grid; gap: 1px; }
+.cl-top { display: flex; justify-content: space-between; gap: 8px; }
+.cl-top b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-top time { color: var(--mute); font-size: 12px; flex: none; }
+.cl-about { font-size: 12px; color: var(--brand); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
+.cl-last { font-size: 14px; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chatlist .unread .cl-last { color: var(--ink); font-weight: 600; }
+.cl-n { flex: none; min-width: 24px; height: 24px; border-radius: 99px; background: var(--brand); color: #fff; font: 800 12px/24px Manrope, sans-serif; text-align: center; padding: 0 7px; }
+
+/* ----- переписка ----- */
+body.in-chat main { padding-bottom: calc(86px + env(safe-area-inset-bottom)); }
+.chatbar { gap: 6px; }
+.chat-who { flex: 1; display: flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; overflow: hidden; }
+.chat-who b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chatpage { display: grid; gap: 10px; padding-top: 12px; }
+.chatmenu { display: grid; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 10px; }
+.chatmenu[hidden] { display: none; }
+.chat-about { display: block; background: var(--brand-soft); color: var(--ink); text-decoration: none; border-radius: 12px; padding: 10px 12px; font-size: 14px; }
+.msgs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.msgs .day { align-self: center; font-size: 12px; color: var(--mute); background: var(--card); border: 1px solid var(--line); border-radius: 99px; padding: 3px 12px; margin: 8px 0; text-align: center; }
+.msg { max-width: 82%; padding: 8px 12px 6px; border-radius: 18px; display: grid; gap: 2px; }
+.msg p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.4; }
+.msg .meta { font-size: 11px; opacity: .75; justify-self: end; display: flex; gap: 4px; align-items: center; }
+.msg.me { align-self: flex-end; background: var(--brand); color: #fff; border-bottom-right-radius: 6px; }
+.msg.them { align-self: flex-start; background: var(--card); border: 1px solid var(--line); border-bottom-left-radius: 6px; }
+.tick { font-style: normal; letter-spacing: -2px; }
+.tick.read { color: #CFF5DE; }
+.composer { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; max-width: 600px; margin: 0 auto; display: flex; gap: 8px; align-items: flex-end;
+  padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); background: color-mix(in srgb, var(--card) 96%, transparent); backdrop-filter: blur(12px); border-top: 1px solid var(--line); }
+.composer[hidden] { display: none; }
+.composer textarea { flex: 1; font: inherit; font-size: 16px; color: var(--ink); background: var(--bg); border: 1.5px solid var(--line); border-radius: 22px; padding: 11px 16px; min-height: 46px; max-height: 140px; resize: none; outline: none; line-height: 1.35; }
+.composer textarea:focus { border-color: var(--brand); }
+.send { flex: none; width: 46px; height: 46px; border-radius: 50%; border: 0; background: var(--brand); color: #fff; display: grid; place-items: center; cursor: pointer; }
+.send svg { width: 22px; height: 22px; fill: currentColor; }
+.send:disabled { opacity: .5; }
+
+/* ----- всплывающее уведомление ----- */
+.toast { position: fixed; left: 12px; right: 12px; top: calc(10px + env(safe-area-inset-top)); z-index: 90; max-width: 560px; margin: 0 auto; background: var(--ink); color: var(--bg);
+  text-decoration: none; padding: 14px 16px; border-radius: 16px; font-weight: 700; box-shadow: 0 10px 30px rgba(0,0,0,.3); transform: translateY(-140%); transition: transform .25s; }
+.toast.show { transform: none; }
+
+/* ----- правила ----- */
+.terms h1 { margin-bottom: 4px; }
+.terms section { margin: 18px 0; }
+.terms h2 { font-size: 17px; margin: 0 0 6px; }
+.terms p { margin: 0; }
+.photos.checking { opacity: .6; pointer-events: none; }

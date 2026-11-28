@@ -11,6 +11,8 @@ with sync_playwright() as p:
     ctx=b.new_context(viewport={'width':390,'height':844}, device_scale_factor=2, locale='ru-RU')
     ctx.route('**/supabase-js*/**', lambda r: r.fulfill(body=STUB, content_type='application/javascript'))
     ctx.route('**/fonts.g*/**', lambda r: r.abort())
+    ctx.route('**/tfjs@*/**', lambda r: r.fulfill(body=open('/home/claude/test/fake_tf.js').read(), content_type='application/javascript'))
+    ctx.route('**/nsfwjs@*/**', lambda r: r.fulfill(body=open('/home/claude/test/fake_nsfw.js').read(), content_type='application/javascript'))
     ctx.route('**/storage/v1/object/public/**', lambda r: r.fulfill(body=FACE, content_type='image/jpeg'))
     errs=[]; pg=ctx.new_page(); pg.on('pageerror', lambda e: errs.append(str(e)))
     base='http://localhost:8765/'; W=pg.wait_for_selector
@@ -23,8 +25,8 @@ with sync_playwright() as p:
     check('Станьте первым' in pg.inner_text('#feed'),'пустая лента — подсказка')
     pg.screenshot(path='l0_home_empty.png')
     # ---- создание «Предлагаю» ----
-    pg.click('.tabbar a[href="#new/offer"]'); W('#title')
-    check(pg.get_attribute('.tabbar a[href="#new/offer"]','class')=='on','меню подсвечивает «Предложить»')
+    pg.click('.tabbar a[href="#new"]'); W('.choose'); pg.click('.choose .offer'); W('#title')
+    check(pg.get_attribute('.tabbar a[href="#new"]','class')=='on','меню подсвечивает «Создать»')
     pg.click('button[type=submit]'); check('3 символов' in pg.inner_text('.flash'),'без названия нельзя')
     pg.fill('#title','Укладка плитки в ванной'); pg.click('button[type=submit]'); check('категорию' in pg.inner_text('.flash'),'без категории нельзя')
     pg.select_option('#cat','1'); pg.click('button[type=submit]'); check('больше нуля' in pg.inner_text('.flash'),'цена 0 при «Цена» нельзя')
@@ -37,8 +39,11 @@ with sync_playwright() as p:
     pg.click('#photos .ph:nth-child(5) button'); check(pg.inner_text('#phcount')=='4/4'.replace('4/4','4/5'),'фото можно убрать до публикации')
     pg.screenshot(path='l1_form.png', full_page=True)
     pg.click('button[type=submit]'); W('text=Объявление опубликовано')
-    ups=[u for u in pg.evaluate('window.__uploads') if u['bucket']=='listing-images']
-    check(len(ups)==4,'загружено 4 фото')
+    allups=[u for u in pg.evaluate('window.__uploads') if u['bucket']=='listing-images']
+    ups=[u for u in allups if not u['path'].endswith('-t.jpg')]; thumbs=[u for u in allups if u['path'].endswith('-t.jpg')]
+    check(len(ups)==4 and len(thumbs)==4,'загружено 4 фото + 4 превью')
+    check(all(t['size']<u['size'] for t,u in zip(thumbs,ups)),'превью меньше оригиналов: '+', '.join(f"{t['size']//1024}/{u['size']//1024} КБ" for t,u in zip(thumbs,ups)))
+    check(pg.evaluate('window.__nsfwCalls')==5,'каждое фото прошло автопроверку (5 выбрано)')
     check(all(u['size']<400000 for u in ups),'фото сжаты: '+', '.join(str(u['size']//1024)+' КБ' for u in ups)+' (исходники ~150 КБ 2400×1800)')
     lid=pg.evaluate("location.hash.split('/')[1]")
     check(all(u['path'].startswith('11111111-1111-1111-1111-111111111111/'+lid+'/') for u in ups),'фото лежат в папке автор/объявление')
@@ -48,7 +53,7 @@ with sync_playwright() as p:
     check(pg.is_visible('.owner') and not pg.is_visible('#fav'),'автор видит панель управления, без «В избранное»')
     check(pg.eval_on_selector('.gallery img','e=>getComputedStyle(e).objectFit')=='contain','фото в галерее видно целиком, без обрезки')
     pg.click('.gallery figure >> nth=0'); W('.viewer'); check(pg.inner_text('.vcount')=='1 / 4','нажатие открывает фото на весь экран (1 / 4)')
-    pg.evaluate("document.querySelector('.vtrack').scrollLeft=document.querySelector('.vtrack').clientWidth"); pg.wait_for_timeout(300)
+    pg.wait_for_timeout(300); pg.evaluate("document.querySelector('.vtrack').scrollLeft=document.querySelector('.vtrack').clientWidth"); pg.wait_for_timeout(500)
     check(pg.inner_text('.vcount')=='2 / 4','листание в полноэкранном просмотре')
     pg.screenshot(path='l7_viewer.png')
     pg.click('.vclose'); pg.wait_for_selector('.viewer', state='detached'); check(pg.is_visible('.ltitle-big'),'крестик закрывает просмотр')
@@ -68,7 +73,7 @@ with sync_playwright() as p:
     check(pg.eval_on_selector_all('.gallery img','e=>e.length')==4,'после замены фото — снова 4')
     check(any('listing-images/' in x for x in pg.evaluate('window.__removed')),'удалённое фото стёрто из хранилища')
     # ---- «Мне нужно» ----
-    pg.click('.tabbar a[href="#new/request"]'); W('#title')
+    pg.goto(base+'#new/request'); W('#title')
     check(pg.is_visible('#deadline') and pg.inner_text('legend')=='Бюджет','у «Мне нужно» есть срок и бюджет')
     pg.fill('#title','Нужен репетитор эстонского'); pg.select_option('#cat','4'); pg.fill('#desc','Уровень A2 → B1, 2 раза в неделю.')
     pg.click('[data-pt=fixed]'); pg.fill('#price','15'); pg.fill('#deadline','2026-12-20')
@@ -95,7 +100,7 @@ with sync_playwright() as p:
     check(not pg.is_visible('.owner') and pg.is_visible('#fav'),'чужое: нет управления, есть «В избранное»')
     check(any(r[0]=='increment_listing_views' for r in pg.evaluate('window.__rpcs')),'просмотр засчитан')
     pg.click('#fav'); pg.wait_for_function("document.querySelector('#fav').getAttribute('aria-pressed')==='true'")
-    check('В избранном' in pg.inner_text('#fav'),'добавлено в избранное')
+    check(pg.get_attribute('#fav','aria-label')=='♥ В избранном' and 'Добавлено в избранное' in pg.inner_text('.page'),'добавлено в избранное')
     pg.screenshot(path='l4_page_other.png', full_page=True)
     pg.click('.author'); W('text=Объявления (2)'); check(True,'профиль автора показывает его объявления')
     pg.goto(base+'#my/fav'); W('.lcard'); check('плитки' in pg.inner_text('#list'),'«Избранное» в моих')
@@ -120,8 +125,8 @@ with sync_playwright() as p:
     rem=pg.evaluate('window.__removed'); check(len([x for x in rem if lid in x])>=4,'удаление стирает все фото объявления')
     pg.goto(base+'#home'); W('.empty'); check(True,'лента снова пустая')
     # ---- язык ----
-    pg.click('.tabbar a[href="#new/offer"]'); W('#title'); pg.click('.mini [data-lang=et]'); W('text=Mida pakud')
-    check('Avalda' in pg.inner_text('form') and 'Paku' in pg.inner_text('.tabbar'),'форма и меню на эстонском')
+    pg.goto(base+'#new/offer'); W('#title'); pg.click('.mini [data-lang=et]'); W('text=Mida pakud')
+    check('Avalda' in pg.inner_text('form') and 'Loo' in pg.inner_text('.tabbar'),'форма и меню на эстонском')
     pg.screenshot(path='l6_form_et.png')
     pg.click('.mini [data-lang=ru]'); W('text=Что вы предлагаете')
     # ---- блокировка ----

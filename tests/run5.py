@@ -24,6 +24,8 @@ with sync_playwright() as p:
     ctx=b.new_context(viewport={'width':390,'height':844}, device_scale_factor=2, locale='ru-RU')
     ctx.route('**/supabase-js*/**', lambda r: r.fulfill(body=STUB, content_type='application/javascript'))
     ctx.route('**/fonts.g*/**', lambda r: r.abort())
+    ctx.route('**/tfjs@*/**', lambda r: r.fulfill(body=open('/home/claude/test/fake_tf.js').read(), content_type='application/javascript'))
+    ctx.route('**/nsfwjs@*/**', lambda r: r.fulfill(body=open('/home/claude/test/fake_nsfw.js').read(), content_type='application/javascript'))
     ctx.route('**/storage/v1/object/public/**', lambda r: r.fulfill(body=FACE, content_type='image/jpeg'))
     errs=[]; pg=ctx.new_page(); pg.on('pageerror', lambda e: errs.append(str(e)))
     base='http://localhost:8765/'; W=pg.wait_for_selector
@@ -34,7 +36,7 @@ with sync_playwright() as p:
     def titles(): return pg.eval_on_selector_all('#res .ltitle','e=>e.map(x=>x.textContent)')
     def wait_res(): pg.wait_for_function("document.querySelector('#res') && !document.querySelector('#res').innerText.includes('Загрузка')"); pg.wait_for_timeout(150)
     login('mart@x.ee','password2')
-    check(pg.eval_on_selector_all('.tabbar a','e=>e.length')==5 and 'Найти' in pg.inner_text('.tabbar'),'в меню 5 пунктов, есть «Найти»')
+    check(pg.eval_on_selector_all('.tabbar a','e=>e.length')==5 and 'Найти' in pg.inner_text('.tabbar') and 'Сообщения' in pg.inner_text('.tabbar'),'в меню 5 пунктов: есть «Найти» и «Сообщения»')
     check(pg.eval_on_selector_all('#cats a','e=>e.length')==2,'на главной — категории')
     # поиск
     pg.click('.tabbar a[href="#find"]'); W('#q'); wait_res()

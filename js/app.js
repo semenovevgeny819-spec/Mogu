@@ -4,6 +4,8 @@ import './auth.js';
 import './profile.js';
 import './listings.js';
 import './search.js';
+import './social.js';
+import { watchInbox, stopInbox } from './chat.js';
 
 // Переключатель языка — работает на любом экране, введённое не теряется
 document.addEventListener('click', async (ev) => {
@@ -40,19 +42,35 @@ window.addEventListener('hashchange', () => {
 
 sb.auth.onAuthStateChange((event) => {
   if (event === 'PASSWORD_RECOVERY') { state.recoveryMode = true; setTimeout(() => go('reset')); }
-  else if (event === 'SIGNED_IN' && state.route && PUBLIC.has(state.route)) setTimeout(() => go(HOME));
+  else if (event === 'SIGNED_IN') { watchInbox(); if (state.route && PUBLIC.has(state.route)) setTimeout(() => go(HOME)); }
   else if (event === 'SIGNED_OUT') {
-    state.recoveryMode = false; state.checkedUid = null;
+    state.recoveryMode = false; state.checkedUid = null; stopInbox();
     try { sessionStorage.removeItem('mogu_lang_synced'); } catch {}
     setTimeout(() => { if (state.route !== 'login') go('login'); });
   }
 });
 
 (async () => {
-  await sb.auth.getSession(); // дождаться разбора ссылки из письма
+  const { data: { session } } = await sb.auth.getSession(); // дождаться разбора ссылки из письма
+  if (session) watchInbox();
   if (state.linkError) state.flash = { type: 'err', text: t('err_link') };
   const start = location.hash.slice(1);
   render(start && !start.includes('=') ? start : HOME);
 })();
+
+// Всплывающее уведомление о новом сообщении (если открыт не этот чат)
+document.addEventListener('mogu:message', async (e) => {
+  const m = e.detail;
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session || m.sender_id === session.user.id) return;
+  if (state.route === 'chat' && state.param === m.conversation_id) return;
+  const el = document.createElement('a');
+  el.className = 'toast'; el.href = '#chat/' + m.conversation_id; el.setAttribute('role', 'status');
+  el.textContent = t('new_message') + ': ' + (m.body.length > 60 ? m.body.slice(0, 60) + '…' : m.body);
+  document.body.appendChild(el);
+  setTimeout(() => el.classList.add('show'));
+  setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 300); }, 5000);
+  try { navigator.vibrate?.(60); } catch {}
+});
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

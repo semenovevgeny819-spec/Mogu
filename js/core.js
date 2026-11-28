@@ -10,7 +10,7 @@ const initialQuery = new URLSearchParams(location.search);
 export const state = {
   recoveryMode: initialHash.get('type') === 'recovery',
   linkError: initialHash.get('error_code') || initialQuery.get('error_code'),
-  route: null, param: null, flash: null, pendingEmail: null,
+  route: null, param: null, flash: null, pendingEmail: null, cleanup: [], unread: 0,
 };
 export const BASE_URL = location.origin + location.pathname;
 
@@ -36,6 +36,13 @@ export function errText(e) {
   if (code === 'otp_expired' || m.includes('expired')) return t('err_link');
   if (m.includes('name_required')) return t('err_name');
   if (m.includes('too_many_images')) return t('err_too_many_photos');
+  if (m.includes('text_not_allowed')) return t('err_text_not_allowed');
+  if (m.includes('too_many_messages')) return t('err_too_many_messages');
+  if (m.includes('review_requires_conversation')) return t('err_review_needs_chat');
+  if (m.includes('user_unavailable') || m.includes('account_blocked')) return t('err_user_unavailable');
+  if (m.includes('cannot_message_self')) return t('err_self_message');
+  if (m.includes('profile_contacts_phone_check') || m.includes('profile_contacts_whatsapp_check')) return t('err_phone');
+  if (m.includes('profile_contacts_telegram_check')) return t('err_telegram');
   if (m.includes('image_path_not_allowed')) return t('err_photo');
   if (m.includes('row-level security') || code === '42501') return t('err_forbidden');
   if (m.includes('avatar_not_allowed')) return t('err_photo');
@@ -90,20 +97,26 @@ export function topbar(title = '', { back = null } = {}) {
 // ---------- Маршрутизатор ----------
 export const routes = {};          // имя → функция(param)
 export const PUBLIC = new Set(['login', 'register', 'forgot', 'check']);
+export const OPEN = new Set(['terms']); // доступны и гостю, и вошедшему
 export const HOME = 'home';
 
-export function go(route) {
+// go(route) — заменить текущую страницу (после отправки формы и т. п.);
+// go(route, true) — добавить шаг в историю, чтобы «Назад» вернул сюда.
+export function go(route, push = false) {
+  if (push && location.hash !== '#' + route) { location.hash = route; return; } // render вызовет hashchange
   if (location.hash !== '#' + route) history.replaceState(null, '', '#' + route);
   return render(route);
 }
 export async function render(full) {
   let [route, param] = String(full || '').split('/');
   const { data: { session } } = await sb.auth.getSession();
+  for (const fn of state.cleanup.splice(0)) { try { fn(); } catch {} } // закрыть подписки прошлого экрана
   if (state.recoveryMode && session) route = 'reset';
+  else if (OPEN.has(route)) { /* доступно всем */ }
   else if (session && (PUBLIC.has(route) || !routes[route])) route = HOME;
   else if (!session && !PUBLIC.has(route)) { route = 'login'; param = undefined; }
   // заблокированный аккаунт не пускаем ни на один экран (проверка раз за сессию)
-  if (session && !PUBLIC.has(route) && route !== 'reset' && state.checkedUid !== session.user.id) {
+  if (session && !PUBLIC.has(route) && !OPEN.has(route) && route !== 'reset' && state.checkedUid !== session.user.id) {
     const { data: acc } = await sb.from('users').select('is_blocked, language, role').eq('id', session.user.id).maybeSingle();
     state.role = acc?.role || 'user';
     if (acc?.is_blocked) {
@@ -152,14 +165,20 @@ export function fmtDate(iso) {
 const NAV = [
   ['home', 'nav_home', '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.5v-5.5h-5V21H5a1 1 0 0 1-1-1z"/>'],
   ['find', 'nav_find', '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>'],
-  ['new/offer', 'nav_offer', '<path d="M12 5v14M5 12h14"/>'],
-  ['new/request', 'nav_request', '<path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-7l-4.5 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/><path d="M10.2 9a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.3"/><path d="M12 14.2v.1"/>'],
+  ['new', 'nav_create', '<rect x="4" y="4" width="16" height="16" rx="5"/><path d="M12 8.5v7M8.5 12h7"/>'],
+  ['chats', 'nav_chats', '<path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-7l-4.5 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/>'],
   ['me', 'nav_profile', '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20.5c1.2-4 4-6 7.5-6s6.3 2 7.5 6"/>'],
 ];
 export function bottomNav(active) {
+  const on = (href) => href === active || active.startsWith(href + '/');
   return `<nav class="tabbar" aria-label="${esc(t('menu'))}">${NAV.map(([href, key, icon]) => `
-    <a href="#${href}" class="${href === active || (href === 'find' && active.startsWith('find')) ? 'on' : ''}" ${href === active ? 'aria-current="page"' : ''}>
-      <svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><span>${esc(t(key))}</span></a>`).join('')}</nav>`;
+    <a href="#${href}" class="${on(href) ? 'on' : ''}" ${on(href) ? 'aria-current="page"' : ''}>
+      <svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><span>${esc(t(key))}</span>
+      ${href === 'chats' ? `<b class="nbadge" data-unread ${state.unread ? '' : 'hidden'}>${state.unread > 99 ? '99+' : state.unread || ''}</b>` : ''}</a>`).join('')}</nav>`;
+}
+export function setUnread(n) {
+  state.unread = n;
+  document.querySelectorAll('[data-unread]').forEach((b) => { b.hidden = !n; b.textContent = n > 99 ? '99+' : String(n); });
 }
 
 // ---------- Справочник категорий ----------
@@ -192,7 +211,7 @@ export function timeAgo(iso) {
   if (sec < 86400 * 7) return rtf.format(-Math.floor(sec / 86400), 'day');
   return new Date(iso).toLocaleDateString(getLang() === 'et' ? 'et-EE' : 'ru-RU', { day: 'numeric', month: 'short' });
 }
-export const LISTING_COLS = 'id, user_id, type, title, description, category_id, city_id, price_type, price, exchange_ok, remote_ok, deadline, status, moderation_note, views_count, pinned_until, created_at, updated_at, images:listing_images(id, storage_path, sort_order), author:profiles!listings_user_id_fkey(id, display_name, avatar_url, rating_avg, rating_count, city_id)';
+export const LISTING_COLS = 'id, user_id, type, title, description, category_id, city_id, price_type, price, exchange_ok, remote_ok, deadline, status, moderation_note, views_count, pinned_until, created_at, updated_at, images:listing_images(id, storage_path, thumb_path, sort_order), author:profiles!listings_user_id_fkey(id, display_name, avatar_url, rating_avg, rating_count, city_id)';
 export const sortImages = (l) => { l.images = (l.images || []).slice().sort((a, b) => a.sort_order - b.sort_order); return l; };
 
 export const isPinned = (l) => !!l.pinned_until && new Date(l.pinned_until) > new Date();
@@ -205,7 +224,7 @@ export function listingCard(l, cats, cities) {
   const img = l.images[0];
   const status = l.status !== 'active' ? `<span class="pill st-${esc(l.status)}">${esc(t('status_' + l.status))}</span>` : '';
   return `<a class="lcard${isPinned(l) ? ' pinned' : ''}" href="#l/${esc(l.id)}">
-    <div class="thumb">${img ? `<img src="${esc(imgUrl(img.storage_path))}" alt="" loading="lazy">` : `<span class="cat-ico" aria-hidden="true">${esc(cat?.icon || '•')}</span>`}
+    <div class="thumb">${img ? `<img src="${esc(imgUrl(img.thumb_path || img.storage_path))}" alt="" loading="lazy">` : `<span class="cat-ico" aria-hidden="true">${esc(cat?.icon || '•')}</span>`}
       ${l.images.length > 1 ? `<span class="count">${l.images.length}</span>` : ''}</div>
     <div class="lbody">
       <div class="lmeta">${isPinned(l) ? `<span class="pill pin">${esc(t('pinned'))}</span>` : ''}<span class="pill ${l.type}">${esc(t(l.type === 'offer' ? 'type_offer' : 'type_request'))}</span>${status}${l.exchange_ok ? `<span class="pill ex">${esc(t('exchange_short'))}</span>` : ''}</div>

@@ -2,6 +2,9 @@
 import { sb, view, esc, t, getLang, state, errText, takeFlash, showError, showMsg, withBusy, routes, go,
          topbar, bottomNav, getCities, cityName, getCategories, catName, avatarHtml, imgUrl, priceText,
          timeAgo, listingCard, LISTING_COLS, sortImages, fitJpeg, myId, isPinned, isAdmin } from './core.js';
+import { startChat } from './chat.js';
+import { reportForm, contactsHtml } from './social.js';
+import { checkImage } from './moderation.js';
 
 const MAX_PHOTOS = 5;
 const PAGE = 20;
@@ -54,7 +57,17 @@ routes.home = async () => {
 };
 
 // ---------- Создание и редактирование ----------
-routes.new = (type) => listingForm(type === 'request' ? 'request' : 'offer', null);
+routes.new = (type) => {
+  if (type === 'offer' || type === 'request') return listingForm(type, null);
+  view.innerHTML = topbar(t('nav_create')) + `
+    <div class="page">
+      <h1 class="choose-h">${esc(t('choose_what'))}</h1>
+      <div class="choose">
+        <a class="hero-card offer" href="#new/offer"><b>${esc(t('cta_offer'))}</b><span>${esc(t('cta_offer_sub'))}</span></a>
+        <a class="hero-card request" href="#new/request"><b>${esc(t('cta_request'))}</b><span>${esc(t('cta_request_sub'))}</span></a>
+      </div>
+    </div>` + bottomNav('new');
+};
 routes.ledit = async (id) => {
   view.innerHTML = topbar(t('editing'), { back: 'l/' + id }) + loadingHtml();
   const uid = await myId();
@@ -67,7 +80,7 @@ routes.ledit = async (id) => {
 async function listingForm(type, existing) {
   const isEdit = !!existing;
   const title = isEdit ? t('edit_listing') : t(type === 'offer' ? 'new_offer' : 'new_request');
-  const navKey = isEdit ? '' : 'new/' + type;
+  const navKey = isEdit ? '' : 'new';
   view.innerHTML = topbar(title, { back: isEdit ? 'l/' + existing.id : 'home' }) + loadingHtml() + (isEdit ? '' : bottomNav(navKey));
   const uid = await myId();
   let cats, cities, prof;
@@ -150,8 +163,15 @@ async function listingForm(type, existing) {
       const files = [...(e.target.files || [])]; e.target.value = '';
       for (const file of files) {
         if (keptImages.length + newPhotos.length >= MAX_PHOTOS) { showError(f, t('err_too_many_photos')); break; }
-        try { const blob = await fitJpeg(file, 1280); newPhotos.push({ blob, url: URL.createObjectURL(blob) }); }
-        catch { showError(f, t('err_photo_read')); }
+        try {
+          const blob = await fitJpeg(file, 1280);
+          photosBox.classList.add('checking'); showMsg(f, t('photo_checking'), 'ok');
+          const verdict = await checkImage(blob);
+          photosBox.classList.remove('checking'); f.querySelector(':scope > .flash')?.remove();
+          if (!verdict.ok) { showError(f, t('err_photo_nsfw')); continue; }
+          const thumb = await fitJpeg(blob, 400, 0.74);
+          newPhotos.push({ blob, thumb, url: URL.createObjectURL(blob) });
+        } catch { photosBox.classList.remove('checking'); showError(f, t('err_photo_read')); }
       }
       drawPhotos();
     });
@@ -193,7 +213,7 @@ async function listingForm(type, existing) {
       // удалённые фото
       if (removedImages.length) {
         await sb.from('listing_images').delete().in('id', removedImages.map((x) => x.id));
-        await sb.storage.from('listing-images').remove(removedImages.map((x) => x.storage_path));
+        await sb.storage.from('listing-images').remove(removedImages.flatMap((x) => [x.storage_path, x.thumb_path].filter(Boolean)));
       }
       // перенумеровать оставшиеся
       for (let i = 0; i < keptImages.length; i++) {
@@ -203,11 +223,13 @@ async function listingForm(type, existing) {
       let failed = 0;
       for (let i = 0; i < newPhotos.length; i++) {
         progress.hidden = false; progress.textContent = t('uploading', { i: i + 1, n: newPhotos.length });
-        const path = `${uid}/${id}/${Date.now()}-${i}.jpg`;
+        const stamp = `${uid}/${id}/${Date.now()}-${i}`;
+        const path = stamp + '.jpg', thumbPath = stamp + '-t.jpg';
         const up = await sb.storage.from('listing-images').upload(path, newPhotos[i].blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
         if (up.error) { failed++; continue; }
-        const { error } = await sb.from('listing_images').insert({ listing_id: id, storage_path: path, sort_order: keptImages.length + i });
-        if (error) { failed++; await sb.storage.from('listing-images').remove([path]); }
+        const upT = await sb.storage.from('listing-images').upload(thumbPath, newPhotos[i].thumb, { contentType: 'image/jpeg', cacheControl: '31536000' });
+        const { error } = await sb.from('listing_images').insert({ listing_id: id, storage_path: path, thumb_path: upT.error ? null : thumbPath, sort_order: keptImages.length + i });
+        if (error) { failed++; await sb.storage.from('listing-images').remove([path, thumbPath]); }
       }
       progress.hidden = true;
       state.flash = failed ? { type: 'err', text: t('photos_failed', { n: failed }) } : { type: 'ok', text: t(isEdit ? 'listing_saved' : 'listing_published') };
@@ -258,14 +280,18 @@ routes.l = async (id) => {
       <h1 class="ltitle-big">${esc(l.title)}</h1>
       <div class="lprice-big">${esc(l.type === 'request' && l.price_type === 'fixed' ? t('budget_n', { p: priceText(l) }) : priceText(l))}</div>
       ${l.status === 'blocked' && l.moderation_note ? `<div class="flash err">${esc(t('blocked_note', { note: l.moderation_note }))}</div>` : ''}
-      ${!own && uid ? `<button class="btn ghost fav ${fav ? 'on' : ''}" id="fav" aria-pressed="${fav}">${esc(t(fav ? 'in_favorites' : 'to_favorites'))}</button>` : ''}
+      ${!own && uid ? `<div class="cta-row"><button class="btn" id="write">${esc(t('write'))}</button>
+        <button class="btn ghost fav ${fav ? 'on' : ''}" id="fav" aria-pressed="${fav}" aria-label="${esc(t(fav ? 'in_favorites' : 'to_favorites'))}">${fav ? '♥' : '♡'}</button></div>` : ''}
+      ${!uid ? `<a class="btn" href="#login">${esc(t('login_to_write'))}</a>` : ''}
       ${own ? ownerPanel(l) : ''}
       ${isAdmin() && l.status === 'active' ? pinPanel(l) : ''}
       ${l.description ? `<section class="psec"><h2>${esc(t('description'))}</h2><p class="pre">${esc(l.description)}</p></section>` : ''}
       <dl class="facts">${facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
       <a class="author" href="#u/${esc(a.id)}">${avatarHtml(a, 'md')}<div><b>${esc(a.display_name || '—')}</b>
         <span class="muted">${a.rating_count ? `★ ${Number(a.rating_avg).toFixed(1)} · ${esc(t('reviews_n', { n: a.rating_count }))}` : esc(t('no_reviews_yet'))}</span></div><i aria-hidden="true">›</i></a>
-      ${!own && uid ? `<p class="muted small">${esc(t('chat_soon'))}</p>` : ''}
+      <div id="contacts"></div>
+      ${!own ? `<p class="safety">${esc(t('listing_disclaimer'))} <a href="#terms">${esc(t('terms_link'))}</a></p>` : ''}
+      ${!own && uid ? `<button type="button" class="link-btn report-link" id="rep">${esc(t('report_listing'))}</button><div id="repbox"></div>` : ''}
       <p class="muted small">${esc(t('published', { when: timeAgo(l.created_at) }))} · ${esc(t('views_n', { n: l.views_count }))}</p>
     </div>` + bottomNav('');
 
@@ -278,6 +304,12 @@ routes.l = async (id) => {
   if (g && dots.length) g.addEventListener('scroll', () => {
     const i = Math.round(g.scrollLeft / g.clientWidth); dots.forEach((d, k) => d.classList.toggle('on', k === i));
   }, { passive: true });
+  // написать, контакты, жалоба
+  const writeBtn = view.querySelector('#write');
+  if (writeBtn) writeBtn.onclick = () => startChat(l.user_id, l.id, writeBtn);
+  contactsHtml(l.user_id).then((h) => { const c = view.querySelector('#contacts'); if (c) c.innerHTML = h; });
+  const repBtn = view.querySelector('#rep');
+  if (repBtn) repBtn.onclick = () => reportForm(view.querySelector('#repbox'), { listing_id: l.id, target_user_id: l.user_id });
   // избранное
   const favBtn = view.querySelector('#fav');
   if (favBtn) favBtn.onclick = async () => {
@@ -289,7 +321,8 @@ routes.l = async (id) => {
     favBtn.disabled = false;
     if (error) return showMsg(view.querySelector('.page'), errText(error));
     favBtn.setAttribute('aria-pressed', !on); favBtn.classList.toggle('on', !on);
-    favBtn.textContent = t(!on ? 'in_favorites' : 'to_favorites');
+    favBtn.textContent = !on ? '♥' : '♡'; favBtn.setAttribute('aria-label', t(!on ? 'in_favorites' : 'to_favorites'));
+    showMsg(view.querySelector('.page'), t(!on ? 'fav_added' : 'fav_removed'), 'ok');
   };
   if (own) bindOwner(l);
   view.querySelectorAll('[data-pin]').forEach((b) => b.addEventListener('click', () => withBusy(b, async () => {
@@ -383,7 +416,7 @@ function bindOwner(l) {
       <button class="btn danger" id="ldelgo">${esc(t('delete'))}</button><button class="btn ghost" id="ldelno">${esc(t('cancel'))}</button></div>`;
     box.querySelector('#ldelno').onclick = () => { box.hidden = true; box.innerHTML = ''; };
     box.querySelector('#ldelgo').onclick = (e) => withBusy(e.currentTarget, async () => {
-      const paths = (l.images || []).map((x) => x.storage_path);
+      const paths = (l.images || []).flatMap((x) => [x.storage_path, x.thumb_path].filter(Boolean));
       const { error } = await sb.from('listings').delete().eq('id', l.id);
       if (error) return showError(box.querySelector('.danger-box'), errText(error));
       if (paths.length) await sb.storage.from('listing-images').remove(paths);

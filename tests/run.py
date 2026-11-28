@@ -10,6 +10,8 @@ with sync_playwright() as p:
     ctx=b.new_context(viewport={'width':390,'height':844}, device_scale_factor=2, locale='ru-RU')
     ctx.route('**/supabase-js*/**', lambda r: r.fulfill(body=STUB, content_type='application/javascript'))
     ctx.route('**/fonts.g*/**', lambda r: r.abort())
+    ctx.route('**/tfjs@*/**', lambda r: r.fulfill(body=open('/home/claude/test/fake_tf.js').read(), content_type='application/javascript'))
+    ctx.route('**/nsfwjs@*/**', lambda r: r.fulfill(body=open('/home/claude/test/fake_nsfw.js').read(), content_type='application/javascript'))
     ctx.route('**/storage/v1/object/public/**', lambda r: r.fulfill(body=open('/home/claude/test/face.jpg','rb').read(), content_type='image/jpeg'))
     errs=[]; pg=ctx.new_page(); pg.on('pageerror', lambda e: errs.append(str(e)))
     base='http://localhost:8765/'

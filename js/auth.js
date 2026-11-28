@@ -55,7 +55,7 @@ routes.register = () => {
       <small id="ph" class="hint">${esc(t('hint_password'))}</small>
       ${field('password2', t('password_repeat'), 'password', 'autocomplete="new-password" required')}
       <div class="field"><span>${esc(t('language'))}</span>${langPicker()}</div>
-      <label class="check"><input type="checkbox" id="agree"> <span>${esc(t('agree'))}</span></label>
+      <label class="check"><input type="checkbox" id="agree"> <span>${esc(t('agree_pre'))} <a href="#terms">${esc(t('agree_link'))}</a></span></label>
       <button class="btn" type="submit">${esc(t('btn_register'))}</button>
     </form>
     <a class="link strong" href="#login">${esc(t('link_login'))}</a>`);

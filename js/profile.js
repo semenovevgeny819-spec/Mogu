@@ -1,7 +1,10 @@
 // Этап 3: профили — мой профиль, редактирование, публичная страница, удаление аккаунта.
 import { sb, view, esc, t, getLang, setLang, state, errText, langPicker, takeFlash, showError, showMsg,
          withBusy, routes, go, topbar, getCities, cityName, avatarHtml, fmtDate, bottomNav, getCategories,
-         listingCard, LISTING_COLS } from './core.js';
+         listingCard, LISTING_COLS, myId } from './core.js';
+import { startChat } from './chat.js';
+import { reportForm, contactsHtml, reviewForm, loadMyContacts, saveMyContacts } from './social.js';
+import { checkImage, selfTest } from './moderation.js';
 
 const LIMITS = { name: 60, bio: 1000, offering: 500, seeking: 500, skill: 40, skills: 30 };
 const PROFILE_COLS = 'id, display_name, avatar_url, city_id, bio, skills, offering, seeking, rating_avg, rating_count, created_at';
@@ -93,6 +96,8 @@ routes.me = async () => {
         <h2>${esc(t('account'))}</h2>
         <div class="row"><span>${esc(t('email'))}</span><b>${esc(acc.email)}</b></div>
         <div class="row"><span>${esc(t('language'))}</span>${langPicker()}</div>
+        <a class="rowlink" href="#terms"><span>${esc(t('terms_title'))}</span><i aria-hidden="true">›</i></a>
+        ${admin ? `<button type="button" class="btn ghost" id="modtest">${esc(t('mod_test'))}</button><div id="modres"></div>` : ''}
         <button class="btn ghost" id="logout">${esc(t('btn_logout'))}</button>
         <button class="btn danger-link" id="del">${esc(t('delete_account'))}</button>
         <div id="delbox" hidden></div>
@@ -100,6 +105,11 @@ routes.me = async () => {
     </div>` + bottomNav('me');
   view.querySelector('#logout').onclick = (ev) => withBusy(ev.currentTarget, () => sb.auth.signOut());
   view.querySelector('#del').onclick = () => showDeleteBox(user);
+  const mt = view.querySelector('#modtest');
+  if (mt) mt.onclick = () => withBusy(mt, async () => {
+    const r = await selfTest();
+    view.querySelector('#modres').innerHTML = `<div class="flash ${r.ok ? 'ok' : 'err'}">${esc(r.ok ? t('mod_ok', { ms: r.ms }) : t('mod_fail', { e: r.error || '?' }))}</div>`;
+  });
 };
 
 function showDeleteBox(user) {
@@ -152,6 +162,7 @@ routes.edit = async () => {
   try { d = await loadMine(); } catch (e) { view.querySelector('.page').innerHTML = `<div class="flash err">${esc(errText(e))}</div>`; return; }
   if (!d) return;
   const { user, prof, cities } = d;
+  const contacts = await loadMyContacts(user.id);
   let skills = [...(prof.skills || [])];
   let newPhoto = null;        // Blob после сжатия
   let removePhoto = false;
@@ -187,6 +198,12 @@ routes.edit = async () => {
         </div>
         ${area('offering', t('i_offer'), prof.offering, LIMITS.offering, t('ph_offering'))}
         ${area('seeking', t('i_seek'), prof.seeking, LIMITS.seeking, t('ph_seeking'))}
+        <fieldset class="field contacts-edit"><legend>${esc(t('contacts'))} <small class="muted">${esc(t('optional'))}</small></legend>
+          <p class="hint">${esc(t('contacts_hint'))}</p>
+          <label class="field"><span>${esc(t('phone'))}</span><input id="c_phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+372 5xxx xxxx" value="${esc(contacts.phone || '')}"></label>
+          <label class="field"><span>WhatsApp</span><input id="c_wa" type="tel" inputmode="tel" placeholder="+372 5xxx xxxx" value="${esc(contacts.whatsapp || '')}"></label>
+          <label class="field"><span>Telegram</span><input id="c_tg" type="text" autocomplete="off" autocapitalize="off" placeholder="@username" value="${esc(contacts.telegram || '')}"></label>
+        </fieldset>
         <button class="btn" type="submit">${esc(t('save'))}</button>
         <a class="btn ghost" href="#me">${esc(t('cancel'))}</a>
       </form>
@@ -225,7 +242,12 @@ routes.edit = async () => {
     const file = e.target.files?.[0]; e.target.value = '';
     if (!file) return;
     try {
-      newPhoto = await squareJpeg(file, 512);
+      const candidate = await squareJpeg(file, 512);
+      showMsg(f, t('photo_checking'), 'ok');
+      const verdict = await checkImage(candidate);
+      f.querySelector(':scope > .flash')?.remove();
+      if (!verdict.ok) { showError(f, t('err_photo_nsfw')); return; }
+      newPhoto = candidate;
       removePhoto = false;
       avaBox.innerHTML = `<img class="ava xl" src="${URL.createObjectURL(newPhoto)}" alt="">`;
       rmBtn.hidden = false;
@@ -261,6 +283,8 @@ routes.edit = async () => {
         avatar_url,
       }).eq('id', user.id);
       if (error) return showError(f, errText(error));
+      const cErr = await saveMyContacts(user.id, { phone: f.c_phone.value, whatsapp: f.c_wa.value, telegram: f.c_tg.value });
+      if (cErr) return showError(f, errText(cErr));
       if (oldPath && avatar_url !== prof.avatar_url) await sb.storage.from('avatars').remove([oldPath]);
       state.flash = { type: 'ok', text: t('saved') };
       go('me');
@@ -302,7 +326,7 @@ routes.u = async (id) => {
   if (!/^[0-9a-f-]{36}$/i.test(id || '')) { page.innerHTML = `<div class="flash err">${esc(t('profile_not_found'))}</div>`; return; }
   const [p, rv, cities, user, ls, cats] = await Promise.all([
     sb.from('profiles').select(PROFILE_COLS).eq('id', id).maybeSingle(),
-    sb.from('reviews').select('rating, body, created_at, author:profiles!reviews_author_id_fkey(id, display_name, avatar_url)')
+    sb.from('reviews').select('rating, body, created_at, author_id, author:profiles!reviews_author_id_fkey(id, display_name, avatar_url)')
       .eq('target_id', id).order('created_at', { ascending: false }).limit(20),
     getCities().catch(() => []),
     me(),
@@ -313,9 +337,14 @@ routes.u = async (id) => {
   if (!p.data) { page.innerHTML = `<div class="flash err">${esc(t('profile_not_found'))}</div>`; return; }
   const own = user?.id === id;
   const reviews = rv.data || [];
+  const myReview = user ? reviews.find((r) => r.author?.id === user.id) : null;
   page.innerHTML = `
+    ${takeFlash()}
     ${own ? `<div class="flash ok">${esc(t('preview_note'))}</div>` : ''}
     ${profileHead(p.data, cities)}
+    ${!own && user ? `<button class="btn" id="write">${esc(t('write'))}</button>` : ''}
+    ${!user ? `<a class="btn" href="#login">${esc(t('login_to_write'))}</a>` : ''}
+    <div id="contacts"></div>
     ${profileBody(p.data, false)}
     <section class="psec"><h2>${esc(t('listings_of', { n: (ls.data || []).length }))}</h2>
       ${(ls.data || []).length ? `<div class="lgrid">${ls.data.map((l) => listingCard(l, cats, cities)).join('')}</div>` : `<p class="muted">${esc(t('no_listings'))}</p>`}
@@ -325,5 +354,14 @@ routes.u = async (id) => {
         <li><div class="rhead">${avatarHtml(r.author, 'sm')}<b>${esc(r.author?.display_name || '—')}</b><span class="stars">${'★'.repeat(r.rating)}${'☆'.repeat(5 - r.rating)}</span></div>
         ${r.body ? `<p class="pre">${esc(r.body)}</p>` : ''}</li>`).join('')}</ul>`
       : `<p class="muted">${esc(t('no_reviews_yet'))}</p>`}
-    </section>`;
+      ${!own && user ? `<button type="button" class="btn ghost" id="revbtn">${esc(t(myReview ? 'review_edit' : 'review_leave'))}</button><div id="revbox"></div>` : ''}
+    </section>
+    ${!own && user ? `<button type="button" class="link-btn report-link" id="rep">${esc(t('report_user'))}</button><div id="repbox"></div>` : ''}`;
+  const q = (x) => page.querySelector(x);
+  if (q('#write')) q('#write').onclick = () => startChat(id, null, q('#write'));
+  contactsHtml(id).then((h) => { const c = q('#contacts'); if (c) c.innerHTML = h; });
+  if (q('#rep')) q('#rep').onclick = () => reportForm(q('#repbox'), { target_user_id: id });
+  if (q('#revbtn')) q('#revbtn').onclick = () => reviewForm(q('#revbox'), id, myReview, () => {
+    state.flash = { type: 'ok', text: t('review_saved') }; routes.u(id);
+  });
 };

@@ -284,3 +284,55 @@ select t.ok((select title from public.search_listings() limit 1) <> 'Сайт п
 select t.ok((select count(*) from public.search_listings()) >= 4, 'гость может искать');
 reset role;
 \echo '=========== ЭТАП 5: ТЕСТЫ ПРОЙДЕНЫ ==========='
+
+-- ================= Этап 6: контакты, чат, отзывы, жалобы, фильтр =================
+-- контакты
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+insert into public.profile_contacts (id, phone, telegram) values (auth.uid(), '+372 5555 1234', '@anna_ee');
+select t.denied($q$insert into public.profile_contacts (id, phone) values ('22222222-2222-2222-2222-222222222222', '+37255551111')$q$, 'нельзя записать контакты другому');
+select t.denied($q$update public.profile_contacts set phone = 'позвони мне' where id = auth.uid()$q$, 'телефон проверяется по формату');
+reset role;
+set role anon;
+select t.denied($q$select * from public.profile_contacts$q$, 'гость контакты не видит (доступ закрыт)');
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+select t.ok((select telegram from public.profile_contacts where id = '11111111-1111-1111-1111-111111111111') = '@anna_ee', 'вошедший видит контакты');
+select t.denied($q$update public.profile_contacts set phone = '+37200000000' where id = '11111111-1111-1111-1111-111111111111'$q$, 'чужие контакты не изменить');
+-- фильтр слов
+select t.denied($q$insert into public.listings (user_id, type, title, category_id) values (auth.uid(), 'offer', 'Эскорт услуги Нарва', 13)$q$, 'запрещённые слова в заголовке');
+select t.denied($q$insert into public.listings (user_id, type, title, description, category_id) values (auth.uid(), 'offer', 'Консультации', 'продам kokaiin', 13)$q$, 'запрещённые слова в описании (ET)');
+insert into public.listings (user_id, type, title, description, category_id) values (auth.uid(), 'offer', 'Помогу бросить курить', 'Поддержка и героиня моего рассказа — вы', 9);
+select t.ok((select count(*) from public.listings where title = 'Помогу бросить курить') = 1, 'обычный текст проходит (без ложных срабатываний)');
+-- чат
+select public.start_conversation('11111111-1111-1111-1111-111111111111', 'aaaaaaaa-0000-0000-0000-000000000001') as conv2 \gset
+select t.ok((select count(*) from public.my_conversations()) >= 1, 'мои диалоги');
+select t.ok((select other_name from public.my_conversations() where id = :'conv2') = 'Анна', 'в списке — имя собеседника');
+insert into public.messages (conversation_id, sender_id, body) values (:'conv2', auth.uid(), '   Здравствуйте!   ');
+select t.ok((select body from public.messages where conversation_id = :'conv2' order by created_at desc limit 1) = 'Здравствуйте!', 'пробелы по краям сообщения убираются');
+insert into public.messages (conversation_id, sender_id, body) select :'conv2', auth.uid(), 'спам ' || g from generate_series(1, 18) g;
+select t.denied(format($q$insert into public.messages (conversation_id, sender_id, body) values (%L, auth.uid(), 'ещё')$q$, :'conv2'), 'антиспам: не больше 20 сообщений в минуту');
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+select t.ok((select unread from public.my_conversations() where id = :'conv2') = 19, 'у собеседника видно число непрочитанных (19)');
+reset role;
+set role anon;
+select t.denied($q$select * from public.my_conversations()$q$, 'гость не получает список диалогов');
+reset role;
+-- отзыв нельзя переписать на чужого (author подменяется)
+set role authenticated;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+update public.reviews set rating = 3 where author_id = auth.uid();
+select t.ok((select rating from public.reviews where author_id = auth.uid() and target_id = '11111111-1111-1111-1111-111111111111') = 3, 'автор может изменить свой отзыв');
+select t.ok((select rating_avg from public.profiles where id = '11111111-1111-1111-1111-111111111111') = 3, 'рейтинг пересчитан после изменения');
+reset role;
+-- превью фото: путь тоже проверяется
+set role authenticated;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+select t.denied($q$insert into public.listing_images (listing_id, storage_path, thumb_path) values ('dddddddd-0000-0000-0000-000000000001', '22222222-2222-2222-2222-222222222222/dddddddd-0000-0000-0000-000000000001/a.jpg', '11111111-1111-1111-1111-111111111111/x/t.jpg')$q$, 'превью из чужой папки запрещено');
+insert into public.listing_images (listing_id, storage_path, thumb_path) values ('dddddddd-0000-0000-0000-000000000001', '22222222-2222-2222-2222-222222222222/dddddddd-0000-0000-0000-000000000001/a.jpg', '22222222-2222-2222-2222-222222222222/dddddddd-0000-0000-0000-000000000001/a-t.jpg');
+select t.ok((select thumb_path from public.listing_images where listing_id = 'dddddddd-0000-0000-0000-000000000001') like '%a-t.jpg', 'превью сохраняется');
+reset role;
+\echo '=========== ЭТАП 6: ТЕСТЫ ПРОЙДЕНЫ ==========='
